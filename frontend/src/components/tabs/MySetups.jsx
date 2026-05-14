@@ -1,0 +1,686 @@
+import { useEffect, useMemo, useState } from 'react'
+
+const STORAGE_KEY = 'market-dashboard.trade-log.v1'
+const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:3000'
+
+const blankNewTrade = {
+  symbol: '',
+  entryDate: '',
+  entryPrice: '',
+  shares: '',
+  stopLoss: '',
+}
+
+const blankAction = {
+  type: 'add',
+  date: '',
+  price: '',
+  shares: '',
+  actualRealizedPnl: '',
+}
+
+function loadTrades() {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    if (!Array.isArray(parsed)) return []
+
+    return parsed.map((trade) => ({
+      ...trade,
+      symbol: trade.symbol ?? 'Untitled',
+      stopLoss: toNumber(trade.stopLoss),
+      currentPrice: trade.currentPrice ?? '',
+      actualRealizedPnl: trade.actualRealizedPnl ?? '',
+      actions: Array.isArray(trade.actions) ? trade.actions.map((action) => ({
+        ...action,
+        id: action.id ?? crypto.randomUUID(),
+        type: action.type ?? 'add',
+        date: action.date ?? '',
+        price: toNumber(action.price),
+        shares: toNumber(action.shares),
+      })) : [],
+    }))
+  } catch {
+    return []
+  }
+}
+
+function saveTrades(trades) {
+  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(trades))
+}
+
+function toNumber(value) {
+  const number = Number(value)
+  return Number.isFinite(number) ? number : 0
+}
+
+function hasNumber(value) {
+  return value !== '' && value !== null && value !== undefined && Number.isFinite(Number(value))
+}
+
+function fmtCurrency(value) {
+  return value.toLocaleString('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })
+}
+
+function fmtNumber(value) {
+  return value.toLocaleString('en-US', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 4,
+  })
+}
+
+function fmtCooldown(secs) {
+  if (secs <= 0) return ''
+  const minutes = Math.floor(secs / 60)
+  const seconds = secs % 60
+  return minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`
+}
+
+function summarizeTrade(trade) {
+  const totals = trade.actions.reduce(
+    (acc, action) => {
+      const shares = toNumber(action.shares)
+      const price = toNumber(action.price)
+
+      if (action.type === 'add') {
+        acc.openShares += shares
+        acc.openCost += shares * price
+      }
+
+      if (action.type === 'trim' || action.type === 'close') {
+        const closedShares = Math.min(shares, acc.openShares)
+        const averageCost = acc.openShares > 0 ? acc.openCost / acc.openShares : 0
+        acc.openShares -= closedShares
+        acc.openCost -= closedShares * averageCost
+        acc.realized += closedShares * (price - averageCost)
+      }
+
+      return acc
+    },
+    { openShares: 0, openCost: 0, realized: 0 },
+  )
+
+  if (Math.abs(totals.openShares) < 0.000001) totals.openShares = 0
+  if (Math.abs(totals.openCost) < 0.005) totals.openCost = 0
+
+  const status = totals.openShares > 0.000001 ? 'Open' : 'Closed'
+  const actualRealized = hasNumber(trade.actualRealizedPnl) ? toNumber(trade.actualRealizedPnl) : null
+  const currentPrice = hasNumber(trade.currentPrice) ? toNumber(trade.currentPrice) : null
+  return {
+    ...totals,
+    status,
+    calculatedRealized: totals.realized,
+    actualRealized,
+    positionValue: currentPrice !== null ? totals.openShares * currentPrice : null,
+    averagePrice: totals.openShares > 0 ? totals.openCost / totals.openShares : 0,
+    maxLoss: totals.openShares > 0 ? (toNumber(trade.stopLoss) - (totals.openCost / totals.openShares)) * totals.openShares : 0,
+  }
+}
+
+export function MySetups() {
+  const [trades, setTrades] = useState(loadTrades)
+  const [showNewTrade, setShowNewTrade] = useState(false)
+  const [newTrade, setNewTrade] = useState(blankNewTrade)
+  const [activeTradeId, setActiveTradeId] = useState(null)
+  const [actionForm, setActionForm] = useState(blankAction)
+  const [quoteRefresh, setQuoteRefresh] = useState({
+    loading: false,
+    message: null,
+    cooldownEnd: 0,
+    cooldownLeft: 0,
+  })
+
+  useEffect(() => {
+    saveTrades(trades)
+  }, [trades])
+
+  useEffect(() => {
+    if (quoteRefresh.cooldownEnd <= 0) return
+
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((quoteRefresh.cooldownEnd - Date.now()) / 1000))
+      setQuoteRefresh((prev) => ({
+        ...prev,
+        cooldownLeft: left,
+        cooldownEnd: left <= 0 ? 0 : prev.cooldownEnd,
+      }))
+    }
+
+    tick()
+    const id = setInterval(tick, 1000)
+    return () => clearInterval(id)
+  }, [quoteRefresh.cooldownEnd])
+
+  const activeTrade = useMemo(
+    () => trades.find((trade) => trade.id === activeTradeId) ?? null,
+    [trades, activeTradeId],
+  )
+
+  const totals = useMemo(() => {
+    return trades.reduce(
+      (acc, trade) => {
+        const summary = summarizeTrade(trade)
+        acc.openCost += summary.openCost
+        acc.openValue += summary.positionValue ?? 0
+        acc.realized += summary.calculatedRealized
+        acc.openCount += summary.status === 'Open' ? 1 : 0
+        acc.closedCount += summary.status === 'Closed' ? 1 : 0
+        return acc
+      },
+      { openCost: 0, openValue: 0, realized: 0, openCount: 0, closedCount: 0 },
+    )
+  }, [trades])
+
+  function updateNewTrade(field, value) {
+    setNewTrade((prev) => ({ ...prev, [field]: value }))
+  }
+
+  function addTrade(event) {
+    event.preventDefault()
+    const entryPrice = toNumber(newTrade.entryPrice)
+    const shares = toNumber(newTrade.shares)
+    const stopLoss = toNumber(newTrade.stopLoss)
+
+    if (!newTrade.entryDate || entryPrice <= 0 || shares <= 0 || stopLoss < 0) return
+
+    const trade = {
+      id: crypto.randomUUID(),
+      symbol: newTrade.symbol.trim().toUpperCase() || 'Untitled',
+      stopLoss,
+      currentPrice: '',
+      actualRealizedPnl: '',
+      createdAt: new Date().toISOString(),
+      actions: [
+        {
+          id: crypto.randomUUID(),
+          type: 'add',
+          date: newTrade.entryDate,
+          price: entryPrice,
+          shares,
+        },
+      ],
+    }
+
+    setTrades((prev) => [trade, ...prev])
+    setNewTrade(blankNewTrade)
+    setShowNewTrade(false)
+  }
+
+  function updateAction(field, value) {
+    setActionForm((prev) => ({ ...prev, [field]: value }))
+  }
+
+  function submitAction(event) {
+    event.preventDefault()
+    if (!activeTrade) return
+
+    const price = toNumber(actionForm.price)
+    const summary = summarizeTrade(activeTrade)
+    const requestedShares = actionForm.type === 'close'
+      ? summary.openShares
+      : toNumber(actionForm.shares)
+
+    if (!actionForm.date || price <= 0 || requestedShares <= 0) return
+
+    const shares = actionForm.type === 'add'
+      ? requestedShares
+      : Math.min(requestedShares, summary.openShares)
+
+    const action = {
+      id: crypto.randomUUID(),
+      type: actionForm.type,
+      date: actionForm.date,
+      price,
+      shares,
+    }
+
+    setTrades((prev) => prev.map((trade) => {
+      if (trade.id !== activeTrade.id) return trade
+      const actualRealizedPnl = actionForm.type === 'close' && hasNumber(actionForm.actualRealizedPnl)
+        ? toNumber(actionForm.actualRealizedPnl)
+        : trade.actualRealizedPnl
+      return { ...trade, actualRealizedPnl, actions: [...trade.actions, action] }
+    }))
+    setActionForm(blankAction)
+  }
+
+  function updateTradeField(id, field, value) {
+    setTrades((prev) => prev.map((trade) => {
+      if (trade.id !== id) return trade
+      if (field === 'symbol') return { ...trade, symbol: value.toUpperCase() }
+      return { ...trade, [field]: value }
+    }))
+  }
+
+  function updateTradeAction(tradeId, actionId, field, value) {
+    setTrades((prev) => prev.map((trade) => {
+      if (trade.id !== tradeId) return trade
+      return {
+        ...trade,
+        actions: trade.actions.map((action) => {
+          if (action.id !== actionId) return action
+          const nextValue = field === 'price' || field === 'shares' ? toNumber(value) : value
+          return { ...action, [field]: nextValue }
+        }),
+      }
+    }))
+  }
+
+  async function refreshCurrentPrices() {
+    const symbols = [...new Set(trades.map((trade) => trade.symbol?.trim().toUpperCase()).filter(Boolean))]
+    if (symbols.length === 0 || quoteRefresh.loading || quoteRefresh.cooldownLeft > 0) return
+
+    setQuoteRefresh((prev) => ({ ...prev, loading: true, message: null }))
+    try {
+      const res = await fetch(`${API_BASE}/api/trade-quotes/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ symbols }),
+      })
+
+      const body = await res.json().catch(() => ({}))
+      if (res.status === 429) {
+        setQuoteRefresh((prev) => ({
+          ...prev,
+          loading: false,
+          message: { type: 'cooldown' },
+          cooldownEnd: body.retryAfterSecs ? Date.now() + body.retryAfterSecs * 1000 : prev.cooldownEnd,
+        }))
+        return
+      }
+      if (!res.ok) throw new Error(body.error ?? `Server error ${res.status}`)
+
+      const quotes = body.data ?? {}
+      setTrades((prev) => prev.map((trade) => {
+        const quote = quotes[trade.symbol?.trim().toUpperCase()]
+        if (!quote || !hasNumber(quote.price)) return trade
+        return { ...trade, currentPrice: quote.price }
+      }))
+
+      const time = new Date(body.fetchedAt ?? Date.now()).toLocaleTimeString('en-US', {
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+      setQuoteRefresh((prev) => ({
+        ...prev,
+        loading: false,
+        message: { type: 'ok', text: `Updated ${time}` },
+        cooldownEnd: Date.now() + 5 * 60 * 1000,
+      }))
+    } catch (err) {
+      setQuoteRefresh((prev) => ({ ...prev, loading: false, message: { type: 'error', text: err.message } }))
+    }
+  }
+
+  function deleteTrade(id) {
+    setTrades((prev) => prev.filter((trade) => trade.id !== id))
+    setActiveTradeId(null)
+  }
+
+  return (
+    <>
+      <div className="space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-bold text-white">Trade Log</h1>
+            <p className="text-xs text-gray-600 mt-0.5">
+              Trading journal saved locally in this browser
+            </p>
+          </div>
+          <button
+            onClick={() => setShowNewTrade(true)}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-blue-700 hover:bg-blue-600 rounded-lg text-sm font-medium text-white border border-blue-600 transition-colors"
+          >
+            <PlusIcon />
+            Add Trade
+          </button>
+        </div>
+        <div className="flex items-center justify-end gap-2">
+          {quoteRefresh.message && (
+            <span className={`text-xs ${
+              quoteRefresh.message.type === 'ok' ? 'text-emerald-400' :
+              quoteRefresh.message.type === 'cooldown' ? 'text-amber-400' :
+              'text-red-400'
+            }`}>
+              {quoteRefresh.message.type === 'ok' ? `✓ ${quoteRefresh.message.text}` :
+               quoteRefresh.message.type === 'cooldown' ? '⚠ Rate limited' :
+               `⚠ ${quoteRefresh.message.text}`}
+            </span>
+          )}
+          {quoteRefresh.cooldownLeft > 0 && (
+            <span className="text-xs text-gray-600">{fmtCooldown(quoteRefresh.cooldownLeft)}</span>
+          )}
+          <button
+            onClick={refreshCurrentPrices}
+            disabled={quoteRefresh.loading || quoteRefresh.cooldownLeft > 0 || trades.length === 0}
+            className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-gray-800 hover:bg-gray-700 disabled:opacity-40 rounded-lg text-gray-300 border border-gray-700 transition-colors"
+          >
+            <RefreshIcon spinning={quoteRefresh.loading} />
+            Refresh
+          </button>
+        </div>
+
+        <div className="grid sm:grid-cols-4 gap-3">
+          <Stat label="Open Trades" value={totals.openCount} />
+          <Stat label="Closed Trades" value={totals.closedCount} />
+          <Stat label="Open Position Value" value={fmtCurrency(totals.openValue)} />
+          <Stat label="Coming Soon" value="Coming Soon" />
+        </div>
+
+        <div className="bg-gray-800 rounded-xl border border-gray-700 overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-gray-900/60 text-xs uppercase tracking-wide text-gray-500">
+                <tr>
+                  <th className="text-left font-semibold px-4 py-3">Trade</th>
+                  <th className="text-left font-semibold px-4 py-3">Entry Date</th>
+                  <th className="text-right font-semibold px-4 py-3">Entry Price</th>
+                  <th className="text-right font-semibold px-4 py-3">Current Price</th>
+                  <th className="text-right font-semibold px-4 py-3">Open Position</th>
+                  <th className="text-right font-semibold px-4 py-3">Stoploss</th>
+                  <th className="text-right font-semibold px-4 py-3">Dollar Cost</th>
+                  <th className="text-right font-semibold px-4 py-3">Position Value</th>
+                  <th className="text-right font-semibold px-4 py-3">Max Loss</th>
+                  <th className="text-right font-semibold px-4 py-3">Realised P/L</th>
+                  <th className="text-right font-semibold px-4 py-3">Actual Realised P/L</th>
+                  <th className="text-left font-semibold px-4 py-3">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-700">
+                {trades.map((trade) => {
+                  const firstAction = trade.actions[0] ?? { date: '', price: 0 }
+                  const summary = summarizeTrade(trade)
+                  return (
+                    <tr
+                      key={trade.id}
+                      onClick={() => setActiveTradeId(trade.id)}
+                      className="cursor-pointer hover:bg-gray-700/45 transition-colors"
+                    >
+                      <td className="px-4 py-3 font-semibold text-gray-100">{trade.symbol}</td>
+                      <td className="px-4 py-3 text-gray-400">{firstAction.date}</td>
+                      <td className="px-4 py-3 text-right font-mono text-gray-300">{fmtCurrency(toNumber(firstAction.price))}</td>
+                      <td className="px-4 py-3 text-right font-mono text-gray-300">
+                        {hasNumber(trade.currentPrice) ? fmtCurrency(toNumber(trade.currentPrice)) : '-'}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono text-gray-300">{fmtNumber(summary.openShares)}</td>
+                      <td className="px-4 py-3 text-right font-mono text-gray-300">{fmtCurrency(toNumber(trade.stopLoss))}</td>
+                      <td className="px-4 py-3 text-right font-mono text-gray-100">{fmtCurrency(summary.openCost)}</td>
+                      <td className="px-4 py-3 text-right font-mono text-gray-100">
+                        {summary.positionValue !== null ? fmtCurrency(summary.positionValue) : '-'}
+                      </td>
+                      <td className={`px-4 py-3 text-right font-mono ${summary.maxLoss >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                        {fmtCurrency(summary.maxLoss)}
+                      </td>
+                      <td className={`px-4 py-3 text-right font-mono ${summary.calculatedRealized >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                        {fmtCurrency(summary.calculatedRealized)}
+                      </td>
+                      <td className={`px-4 py-3 text-right font-mono ${summary.actualRealized === null ? 'text-gray-500' : summary.actualRealized >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                        {summary.actualRealized === null ? '-' : fmtCurrency(summary.actualRealized)}
+                      </td>
+                      <td className="px-4 py-3">
+                        <StatusBadge status={summary.status} />
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {trades.length === 0 && (
+            <div className="px-6 py-16 text-center">
+              <h2 className="text-base font-semibold text-gray-200">No trades logged</h2>
+              <p className="text-sm text-gray-600 mt-1">Add your first trade to start the journal.</p>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {showNewTrade && (
+        <Modal title="Add Trade" onClose={() => setShowNewTrade(false)}>
+          <form onSubmit={addTrade} className="space-y-4">
+            <div className="grid sm:grid-cols-2 gap-3">
+              <Field label="Symbol">
+                <input value={newTrade.symbol} onChange={(e) => updateNewTrade('symbol', e.target.value)} placeholder="AAPL" className="input" />
+              </Field>
+              <Field label="Entry Date">
+                <input required type="date" value={newTrade.entryDate} onChange={(e) => updateNewTrade('entryDate', e.target.value)} className="input" />
+              </Field>
+              <Field label="Entry Price">
+                <input required type="number" min="0" step="0.01" value={newTrade.entryPrice} onChange={(e) => updateNewTrade('entryPrice', e.target.value)} className="input" />
+              </Field>
+              <Field label="Number of Positions">
+                <input required type="number" min="0" step="0.0001" value={newTrade.shares} onChange={(e) => updateNewTrade('shares', e.target.value)} className="input" />
+              </Field>
+              <Field label="Stoploss">
+                <input required type="number" min="0" step="0.01" value={newTrade.stopLoss} onChange={(e) => updateNewTrade('stopLoss', e.target.value)} className="input" />
+              </Field>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setShowNewTrade(false)} className="btn-secondary">Cancel</button>
+              <button type="submit" className="btn-primary">Save Trade</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {activeTrade && (
+        <TradeModal
+          trade={activeTrade}
+          actionForm={actionForm}
+          onActionChange={updateAction}
+          onActionSubmit={submitAction}
+          onClose={() => setActiveTradeId(null)}
+          onDelete={() => deleteTrade(activeTrade.id)}
+          onTradeChange={updateTradeField}
+          onActionRowChange={updateTradeAction}
+        />
+      )}
+    </>
+  )
+}
+
+function TradeModal({ trade, actionForm, onActionChange, onActionSubmit, onClose, onDelete, onTradeChange, onActionRowChange }) {
+  const summary = summarizeTrade(trade)
+  const closeSelected = actionForm.type === 'close'
+
+  return (
+    <Modal title={`${trade.symbol} Trade`} onClose={onClose}>
+      <div className="space-y-5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          <Stat label="Status" value={summary.status} />
+          <Stat label="Open Positions" value={fmtNumber(summary.openShares)} />
+          <Stat label="Open Cost" value={fmtCurrency(summary.openCost)} />
+          <Stat label="Position Value" value={summary.positionValue !== null ? fmtCurrency(summary.positionValue) : '-'} />
+          <Stat label="Realised P/L" value={fmtCurrency(summary.calculatedRealized)} tone={summary.calculatedRealized >= 0 ? 'green' : 'red'} />
+          <Stat
+            label="Actual Realised"
+            value={summary.actualRealized === null ? '-' : fmtCurrency(summary.actualRealized)}
+            tone={summary.actualRealized === null ? undefined : summary.actualRealized >= 0 ? 'green' : 'red'}
+          />
+        </div>
+
+        <div className="bg-gray-900/60 border border-gray-700 rounded-lg p-4">
+          <div className="grid sm:grid-cols-2 gap-3">
+            <Field label="Symbol">
+              <input value={trade.symbol} onChange={(e) => onTradeChange(trade.id, 'symbol', e.target.value)} className="input" />
+            </Field>
+            <Field label="Stoploss">
+              <input type="number" min="0" step="0.01" value={trade.stopLoss} onChange={(e) => onTradeChange(trade.id, 'stopLoss', e.target.value)} className="input" />
+            </Field>
+          </div>
+        </div>
+
+        <form onSubmit={onActionSubmit} className="bg-gray-900/60 border border-gray-700 rounded-lg p-4 space-y-3">
+          <div className="grid sm:grid-cols-5 gap-3">
+            <Field label="Action">
+              <select value={actionForm.type} onChange={(e) => onActionChange('type', e.target.value)} className="input">
+                <option value="add">Add</option>
+                <option value="trim">Trim</option>
+                <option value="close">Close</option>
+              </select>
+            </Field>
+            <Field label="Date">
+              <input required type="date" value={actionForm.date} onChange={(e) => onActionChange('date', e.target.value)} className="input" />
+            </Field>
+            <Field label="Price">
+              <input required type="number" min="0" step="0.01" value={actionForm.price} onChange={(e) => onActionChange('price', e.target.value)} className="input" />
+            </Field>
+            <Field label="Positions">
+              <input
+                required={!closeSelected}
+                disabled={closeSelected}
+                type="number"
+                min="0"
+                step="0.0001"
+                value={closeSelected ? fmtNumber(summary.openShares) : actionForm.shares}
+                onChange={(e) => onActionChange('shares', e.target.value)}
+                className="input disabled:opacity-50"
+              />
+            </Field>
+            <Field label="Actual Realised P/L">
+              <input
+                disabled={!closeSelected}
+                type="number"
+                step="0.01"
+                value={closeSelected ? actionForm.actualRealizedPnl : ''}
+                onChange={(e) => onActionChange('actualRealizedPnl', e.target.value)}
+                className="input disabled:opacity-50"
+              />
+            </Field>
+          </div>
+          <div className="flex justify-end">
+            <button type="submit" disabled={summary.openShares <= 0 && actionForm.type !== 'add'} className="btn-primary disabled:opacity-40">
+              Add Journal Action
+            </button>
+          </div>
+        </form>
+
+        <div className="border border-gray-700 rounded-lg overflow-hidden">
+          <table className="w-full text-sm">
+            <thead className="bg-gray-900/70 text-xs uppercase tracking-wide text-gray-500">
+              <tr>
+                <th className="text-left px-3 py-2">Action</th>
+                <th className="text-left px-3 py-2">Date</th>
+                <th className="text-right px-3 py-2">Price</th>
+                <th className="text-right px-3 py-2">Positions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-700">
+              {trade.actions.map((action) => (
+                <tr key={action.id}>
+                  <td className="px-3 py-2">
+                    <select value={action.type} onChange={(e) => onActionRowChange(trade.id, action.id, 'type', e.target.value)} className="input py-1.5 capitalize">
+                      <option value="add">Add</option>
+                      <option value="trim">Trim</option>
+                      <option value="close">Close</option>
+                    </select>
+                  </td>
+                  <td className="px-3 py-2">
+                    <input type="date" value={action.date} onChange={(e) => onActionRowChange(trade.id, action.id, 'date', e.target.value)} className="input py-1.5" />
+                  </td>
+                  <td className="px-3 py-2">
+                    <input type="number" min="0" step="0.01" value={action.price} onChange={(e) => onActionRowChange(trade.id, action.id, 'price', e.target.value)} className="input py-1.5 text-right" />
+                  </td>
+                  <td className="px-3 py-2">
+                    <input type="number" min="0" step="0.0001" value={action.shares} onChange={(e) => onActionRowChange(trade.id, action.id, 'shares', e.target.value)} className="input py-1.5 text-right" />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="flex justify-between gap-2">
+          <button type="button" onClick={onDelete} className="px-3 py-1.5 bg-red-950 hover:bg-red-900 rounded text-xs text-red-300 border border-red-900 transition-colors">
+            Delete Trade
+          </button>
+          <button type="button" onClick={onClose} className="btn-secondary">Done</button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+function Modal({ title, children, onClose }) {
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-gray-950/75 px-4 py-6">
+      <div className="w-full max-w-4xl max-h-[90vh] overflow-y-auto bg-gray-800 border border-gray-700 rounded-xl shadow-2xl">
+        <div className="sticky top-0 z-10 flex items-center justify-between bg-gray-800 border-b border-gray-700 px-5 py-4">
+          <h2 className="text-lg font-semibold text-white">{title}</h2>
+          <button onClick={onClose} className="p-1.5 rounded-lg text-gray-500 hover:text-gray-200 hover:bg-gray-700 transition-colors" aria-label="Close">
+            <CloseIcon />
+          </button>
+        </div>
+        <div className="p-5">{children}</div>
+      </div>
+    </div>
+  )
+}
+
+function Field({ label, children }) {
+  return (
+    <label className="block">
+      <span className="block text-xs font-medium text-gray-500 mb-1.5">{label}</span>
+      {children}
+    </label>
+  )
+}
+
+function Stat({ label, value, tone }) {
+  const color = tone === 'green' ? 'text-emerald-400' : tone === 'red' ? 'text-red-400' : 'text-gray-100'
+
+  return (
+    <div className="bg-gray-800 rounded-lg border border-gray-700 px-4 py-3">
+      <div className="text-[10px] uppercase tracking-wide text-gray-600">{label}</div>
+      <div className={`text-lg font-bold tabular-nums mt-1 ${color}`}>{value}</div>
+    </div>
+  )
+}
+
+function StatusBadge({ status }) {
+  const open = status === 'Open'
+  return (
+    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold border ${
+      open
+        ? 'bg-emerald-950 text-emerald-300 border-emerald-800'
+        : 'bg-gray-900 text-gray-400 border-gray-700'
+    }`}>
+      {status}
+    </span>
+  )
+}
+
+function PlusIcon() {
+  return (
+    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 5v14m7-7H5" />
+    </svg>
+  )
+}
+
+function RefreshIcon({ spinning }) {
+  return (
+    <svg className={`w-3 h-3 ${spinning ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={2}
+        d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+      />
+    </svg>
+  )
+}
+
+function CloseIcon() {
+  return (
+    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+    </svg>
+  )
+}
