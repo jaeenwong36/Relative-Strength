@@ -50,8 +50,8 @@ SP500_SAMPLE = [
 
 # ── NAAIM Exposure Index ───────────────────────────────────────────────────────
 # Update weekly from: https://www.naaim.org/programs/naaim-exposure-index/
-NAAIM_VALUE = 96.67
-NAAIM_DATE  = "2026-05-07"
+NAAIM_VALUE = 77.34
+NAAIM_DATE  = "2026-05-14"
 
 
 def safe_float(val, decimals=4):

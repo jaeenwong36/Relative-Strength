@@ -6,7 +6,7 @@
  * refreshing either one blocks the other for the cooldown period.
  */
 
-export const COOLDOWN_MS = 5 * 60_000  // 5 minutes
+export const COOLDOWN_MS = 2 * 60_000  // 2 minutes
 
 let lastRefreshAt = 0
 

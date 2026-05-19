@@ -176,6 +176,28 @@ export function MySetups() {
     )
   }, [trades])
 
+  const winStats = useMemo(() => {
+    const plValues = []
+    for (const trade of trades) {
+      const summary = summarizeTrade(trade)
+      let pl = null
+      if (summary.status === 'Closed') {
+        pl = summary.actualRealized !== null ? summary.actualRealized : summary.calculatedRealized
+      } else if (summary.positionValue !== null) {
+        pl = summary.positionValue - summary.openCost
+      }
+      if (pl !== null) plValues.push(pl)
+    }
+    if (plValues.length === 0) return null
+    const wins   = plValues.filter((p) => p > 0)
+    const losses = plValues.filter((p) => p <= 0)
+    return {
+      winRate: Math.round((wins.length / plValues.length) * 100),
+      avgGain: wins.length   > 0 ? wins.reduce((a, b) => a + b, 0)   / wins.length   : null,
+      avgLoss: losses.length > 0 ? losses.reduce((a, b) => a + b, 0) / losses.length : null,
+    }
+  }, [trades])
+
   function updateNewTrade(field, value) {
     setNewTrade((prev) => ({ ...prev, [field]: value }))
   }
@@ -267,6 +289,16 @@ export function MySetups() {
           const nextValue = field === 'price' || field === 'shares' ? toNumber(value) : value
           return { ...action, [field]: nextValue }
         }),
+      }
+    }))
+  }
+
+  function deleteTradeAction(tradeId, actionId) {
+    setTrades((prev) => prev.map((trade) => {
+      if (trade.id !== tradeId) return trade
+      return {
+        ...trade,
+        actions: trade.actions.filter((action) => action.id !== actionId),
       }
     }))
   }
@@ -369,7 +401,7 @@ export function MySetups() {
           <Stat label="Open Trades" value={totals.openCount} />
           <Stat label="Closed Trades" value={totals.closedCount} />
           <Stat label="Open Position Value" value={fmtCurrency(totals.openValue)} />
-          <Stat label="Coming Soon" value="Coming Soon" />
+          <WinStat stats={winStats} />
         </div>
 
         <div className="bg-gray-800 rounded-xl border border-gray-700 overflow-hidden">
@@ -377,18 +409,18 @@ export function MySetups() {
             <table className="w-full text-sm">
               <thead className="bg-gray-900/60 text-xs uppercase tracking-wide text-gray-500">
                 <tr>
-                  <th className="text-left font-semibold px-4 py-3">Trade</th>
-                  <th className="text-left font-semibold px-4 py-3">Entry Date</th>
-                  <th className="text-right font-semibold px-4 py-3">Entry Price</th>
-                  <th className="text-right font-semibold px-4 py-3">Current Price</th>
-                  <th className="text-right font-semibold px-4 py-3">Open Position</th>
-                  <th className="text-right font-semibold px-4 py-3">Stoploss</th>
-                  <th className="text-right font-semibold px-4 py-3">Dollar Cost</th>
-                  <th className="text-right font-semibold px-4 py-3">Position Value</th>
-                  <th className="text-right font-semibold px-4 py-3">Max Loss</th>
-                  <th className="text-right font-semibold px-4 py-3">Realised P/L</th>
-                  <th className="text-right font-semibold px-4 py-3">Actual Realised P/L</th>
-                  <th className="text-left font-semibold px-4 py-3">Status</th>
+                  <th className="text-left font-semibold px-4 py-3 whitespace-nowrap">Trade</th>
+                  <th className="text-left font-semibold px-4 py-3 whitespace-nowrap">Entry Date</th>
+                  <th className="text-right font-semibold px-4 py-3 whitespace-nowrap">Entry Price</th>
+                  <th className="text-right font-semibold px-4 py-3 whitespace-nowrap">Current Price</th>
+                  <th className="text-right font-semibold px-4 py-3 whitespace-nowrap">Open Position</th>
+                  <th className="text-right font-semibold px-4 py-3 whitespace-nowrap">Stoploss</th>
+                  <th className="text-right font-semibold px-4 py-3 whitespace-nowrap">Dollar Cost</th>
+                  <th className="text-right font-semibold px-4 py-3 whitespace-nowrap">Position Value</th>
+                  <th className="text-right font-semibold px-4 py-3 whitespace-nowrap">Max Loss</th>
+                  <th className="text-right font-semibold px-4 py-3 whitespace-nowrap">Realised P/L</th>
+                  <th className="text-right font-semibold px-4 py-3 whitespace-nowrap">Actual P/L</th>
+                  <th className="text-left font-semibold px-4 py-3 whitespace-nowrap">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-700">
@@ -402,7 +434,7 @@ export function MySetups() {
                       className="cursor-pointer hover:bg-gray-700/45 transition-colors"
                     >
                       <td className="px-4 py-3 font-semibold text-gray-100">{trade.symbol}</td>
-                      <td className="px-4 py-3 text-gray-400">{firstAction.date}</td>
+                      <td className="px-4 py-3 text-gray-400 whitespace-nowrap">{firstAction.date}</td>
                       <td className="px-4 py-3 text-right font-mono text-gray-300">{fmtCurrency(toNumber(firstAction.price))}</td>
                       <td className="px-4 py-3 text-right font-mono text-gray-300">
                         {hasNumber(trade.currentPrice) ? fmtCurrency(toNumber(trade.currentPrice)) : '-'}
@@ -479,13 +511,14 @@ export function MySetups() {
           onDelete={() => deleteTrade(activeTrade.id)}
           onTradeChange={updateTradeField}
           onActionRowChange={updateTradeAction}
+          onActionRowDelete={deleteTradeAction}
         />
       )}
     </>
   )
 }
 
-function TradeModal({ trade, actionForm, onActionChange, onActionSubmit, onClose, onDelete, onTradeChange, onActionRowChange }) {
+function TradeModal({ trade, actionForm, onActionChange, onActionSubmit, onClose, onDelete, onTradeChange, onActionRowChange, onActionRowDelete }) {
   const summary = summarizeTrade(trade)
   const closeSelected = actionForm.type === 'close'
 
@@ -506,12 +539,15 @@ function TradeModal({ trade, actionForm, onActionChange, onActionSubmit, onClose
         </div>
 
         <div className="bg-gray-900/60 border border-gray-700 rounded-lg p-4">
-          <div className="grid sm:grid-cols-2 gap-3">
+          <div className="grid sm:grid-cols-3 gap-3">
             <Field label="Symbol">
               <input value={trade.symbol} onChange={(e) => onTradeChange(trade.id, 'symbol', e.target.value)} className="input" />
             </Field>
             <Field label="Stoploss">
               <input type="number" min="0" step="0.01" value={trade.stopLoss} onChange={(e) => onTradeChange(trade.id, 'stopLoss', e.target.value)} className="input" />
+            </Field>
+            <Field label="Actual Realised P/L">
+              <input type="number" step="0.01" value={trade.actualRealizedPnl} onChange={(e) => onTradeChange(trade.id, 'actualRealizedPnl', e.target.value)} className="input" />
             </Field>
           </div>
         </div>
@@ -569,6 +605,7 @@ function TradeModal({ trade, actionForm, onActionChange, onActionSubmit, onClose
                 <th className="text-left px-3 py-2">Date</th>
                 <th className="text-right px-3 py-2">Price</th>
                 <th className="text-right px-3 py-2">Positions</th>
+                <th className="w-12 px-3 py-2" aria-label="Actions"></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-700">
@@ -589,6 +626,17 @@ function TradeModal({ trade, actionForm, onActionChange, onActionSubmit, onClose
                   </td>
                   <td className="px-3 py-2">
                     <input type="number" min="0" step="0.0001" value={action.shares} onChange={(e) => onActionRowChange(trade.id, action.id, 'shares', e.target.value)} className="input py-1.5 text-right" />
+                  </td>
+                  <td className="px-3 py-2 text-right">
+                    <button
+                      type="button"
+                      onClick={() => onActionRowDelete(trade.id, action.id)}
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-red-900/80 bg-red-950/70 text-red-300 transition-colors hover:bg-red-900"
+                      aria-label="Delete entry"
+                      title="Delete entry"
+                    >
+                      <TrashIcon />
+                    </button>
                   </td>
                 </tr>
               ))}
@@ -643,6 +691,29 @@ function Stat({ label, value, tone }) {
   )
 }
 
+function WinStat({ stats }) {
+  return (
+    <div className="bg-gray-800 rounded-lg border border-gray-700 px-4 py-3">
+      <div className="text-[10px] uppercase tracking-wide text-gray-600 mb-1">Win Rate</div>
+      {stats === null ? (
+        <div className="text-lg font-bold tabular-nums text-gray-600">—</div>
+      ) : (
+        <>
+          <div className="text-lg font-bold tabular-nums text-gray-100">{stats.winRate}%</div>
+          <div className="mt-1.5 flex flex-col gap-0.5 text-xs tabular-nums">
+            <span className="text-emerald-400">
+              Avg Gain&nbsp;{stats.avgGain !== null ? fmtCurrency(stats.avgGain) : '—'}
+            </span>
+            <span className="text-red-400">
+              Avg Loss&nbsp;{stats.avgLoss !== null ? fmtCurrency(stats.avgLoss) : '—'}
+            </span>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
 function StatusBadge({ status }) {
   const open = status === 'Open'
   return (
@@ -681,6 +752,14 @@ function CloseIcon() {
   return (
     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+    </svg>
+  )
+}
+
+function TrashIcon() {
+  return (
+    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 7h12M10 11v6m4-6v6M9 7V5h6v2m-8 0l1 13h8l1-13" />
     </svg>
   )
 }
