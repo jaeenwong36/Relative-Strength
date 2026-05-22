@@ -281,7 +281,7 @@ export function ThemeTracker() {
           timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
         })
         setManRefreshMsg({ type: 'ok', text: `Updated ${time}` })
-        setManCooldownEnd(Date.now() + 5 * 60 * 1000)
+        setManCooldownEnd(Date.now() + 2 * 60 * 1000)
       }
     } catch (err) {
       setManRefreshMsg({ type: 'error', text: err.message })

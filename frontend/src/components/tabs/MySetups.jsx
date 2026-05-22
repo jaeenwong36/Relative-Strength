@@ -177,7 +177,13 @@ export function MySetups() {
   }, [trades])
 
   const winStats = useMemo(() => {
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+
     const plValues = []
+    const holdWinners = []
+    const holdLosers  = []
+
     for (const trade of trades) {
       const summary = summarizeTrade(trade)
       let pl = null
@@ -186,15 +192,35 @@ export function MySetups() {
       } else if (summary.positionValue !== null) {
         pl = summary.positionValue - summary.openCost
       }
-      if (pl !== null) plValues.push(pl)
+      if (pl === null) continue
+      plValues.push(pl)
+
+      const firstAdd = trade.actions.find(a => a.type === 'add' && a.date)
+      if (firstAdd) {
+        const entryDate = new Date(firstAdd.date + 'T00:00:00')
+        let exitDate = today
+        if (summary.status === 'Closed') {
+          const lastExit = [...trade.actions].reverse().find(a => (a.type === 'close' || a.type === 'trim') && a.date)
+          if (lastExit) exitDate = new Date(lastExit.date + 'T00:00:00')
+        }
+        const days = Math.round((exitDate - entryDate) / 86400000)
+        if (days >= 0) {
+          if (pl > 0) holdWinners.push(days)
+          else holdLosers.push(days)
+        }
+      }
     }
+
     if (plValues.length === 0) return null
     const wins   = plValues.filter((p) => p > 0)
     const losses = plValues.filter((p) => p <= 0)
+    const avgArr = arr => arr.length > 0 ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : null
     return {
-      winRate: Math.round((wins.length / plValues.length) * 100),
-      avgGain: wins.length   > 0 ? wins.reduce((a, b) => a + b, 0)   / wins.length   : null,
-      avgLoss: losses.length > 0 ? losses.reduce((a, b) => a + b, 0) / losses.length : null,
+      winRate:        Math.round((wins.length / plValues.length) * 100),
+      avgGain:        wins.length   > 0 ? wins.reduce((a, b) => a + b, 0)   / wins.length   : null,
+      avgLoss:        losses.length > 0 ? losses.reduce((a, b) => a + b, 0) / losses.length : null,
+      avgHoldWinners: avgArr(holdWinners),
+      avgHoldLosers:  avgArr(holdLosers),
     }
   }, [trades])
 
@@ -342,7 +368,7 @@ export function MySetups() {
         ...prev,
         loading: false,
         message: { type: 'ok', text: `Updated ${time}` },
-        cooldownEnd: Date.now() + 5 * 60 * 1000,
+        cooldownEnd: Date.now() + 2 * 60 * 1000,
       }))
     } catch (err) {
       setQuoteRefresh((prev) => ({ ...prev, loading: false, message: { type: 'error', text: err.message } }))
@@ -402,6 +428,13 @@ export function MySetups() {
           <Stat label="Closed Trades" value={totals.closedCount} />
           <Stat label="Open Position Value" value={fmtCurrency(totals.openValue)} />
           <WinStat stats={winStats} />
+        </div>
+
+        <div className="grid sm:grid-cols-4 gap-3">
+          <HoldingStat stats={winStats} />
+          <AvgGainLossStat stats={winStats} />
+          <ComingSoonStat label="Profit Factor" />
+          <ComingSoonStat label="Expectancy" />
         </div>
 
         <div className="bg-gray-800 rounded-xl border border-gray-700 overflow-hidden">
@@ -695,21 +728,54 @@ function WinStat({ stats }) {
   return (
     <div className="bg-gray-800 rounded-lg border border-gray-700 px-4 py-3">
       <div className="text-[10px] uppercase tracking-wide text-gray-600 mb-1">Win Rate</div>
+      <div className="text-lg font-bold tabular-nums text-gray-100">
+        {stats === null ? '—' : `${stats.winRate}%`}
+      </div>
+    </div>
+  )
+}
+
+function HoldingStat({ stats }) {
+  const fmtDays = d => d === null ? '—' : `${d}d`
+  return (
+    <div className="bg-gray-800 rounded-lg border border-gray-700 px-4 py-3">
+      <div className="text-[10px] uppercase tracking-wide text-gray-600 mb-1">Avg Holding Period</div>
       {stats === null ? (
         <div className="text-lg font-bold tabular-nums text-gray-600">—</div>
       ) : (
-        <>
-          <div className="text-lg font-bold tabular-nums text-gray-100">{stats.winRate}%</div>
-          <div className="mt-1.5 flex flex-col gap-0.5 text-xs tabular-nums">
-            <span className="text-emerald-400">
-              Avg Gain&nbsp;{stats.avgGain !== null ? fmtCurrency(stats.avgGain) : '—'}
-            </span>
-            <span className="text-red-400">
-              Avg Loss&nbsp;{stats.avgLoss !== null ? fmtCurrency(stats.avgLoss) : '—'}
-            </span>
-          </div>
-        </>
+        <div className="mt-1 flex flex-col gap-0.5 text-xs tabular-nums">
+          <span className="text-emerald-400">Winners&nbsp;&nbsp;{fmtDays(stats.avgHoldWinners)}</span>
+          <span className="text-red-400">Losers&nbsp;&nbsp;&nbsp;&nbsp;{fmtDays(stats.avgHoldLosers)}</span>
+        </div>
       )}
+    </div>
+  )
+}
+
+function AvgGainLossStat({ stats }) {
+  return (
+    <div className="bg-gray-800 rounded-lg border border-gray-700 px-4 py-3">
+      <div className="text-[10px] uppercase tracking-wide text-gray-600 mb-1">Avg Gain / Loss</div>
+      {stats === null ? (
+        <div className="text-lg font-bold tabular-nums text-gray-600">—</div>
+      ) : (
+        <div className="mt-1 flex flex-col gap-0.5 text-xs tabular-nums">
+          <span className="text-emerald-400">{stats.avgGain !== null ? fmtCurrency(stats.avgGain) : '—'}</span>
+          <span className="text-red-400">{stats.avgLoss !== null ? fmtCurrency(stats.avgLoss) : '—'}</span>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ComingSoonStat({ label }) {
+  return (
+    <div className="bg-gray-800 rounded-lg border border-gray-700 px-4 py-3 flex flex-col">
+      <div className="text-[10px] uppercase tracking-wide text-gray-600 mb-1">{label}</div>
+      <div className="flex-1 flex flex-col items-center justify-center gap-0.5 py-1">
+        <span className="text-xl font-light text-gray-700 leading-none">✕</span>
+        <span className="text-[9px] text-gray-700">coming soon</span>
+      </div>
     </div>
   )
 }

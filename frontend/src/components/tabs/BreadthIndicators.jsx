@@ -55,6 +55,16 @@ function naaimColor(v) {
   return '#dc2626'                   // 150–200: Danger: Leveraged
 }
 
+// tiers = [t1, t2, t3, t4] — boundaries between the 5 intensity levels for a column
+function historyColor(count, dir, tiers) {
+  if (count == null) return 'text-gray-700'
+  const [t1, t2, t3, t4] = tiers
+  const idx = count < t1 ? 0 : count < t2 ? 1 : count < t3 ? 2 : count < t4 ? 3 : 4
+  const up   = ['bg-emerald-950', 'bg-emerald-900', 'bg-emerald-800', 'bg-emerald-700', 'bg-emerald-600']
+  const down = ['bg-red-950',     'bg-red-900',     'bg-red-800',     'bg-red-700',     'bg-red-600']
+  return `${dir === 'up' ? up[idx] : down[idx]} text-white`
+}
+
 function adColor(pctAdvancing) {
   if (pctAdvancing == null) return '#6b7280'
   if (pctAdvancing >= 60)   return '#22c55e'
@@ -197,16 +207,16 @@ function FearGreedBar({ fg }) {
   )
 }
 
-// ── 2. NAAIM Exposure ────────────────────────────────────────────────────────
+// ── 2. NAAIM Exposure — manual input ────────────────────────────────────────
 
 const NAAIM_GRADIENT =
   'linear-gradient(to right,' +
-  ' #dc2626 0%, #dc2626 20%,' +   // 0–40:   Extreme Bear
-  ' #f97316 20%, #f97316 30%,' +  // 40–60:  Bearish
-  ' #eab308 30%, #eab308 40%,' +  // 60–80:  Neutral
-  ' #22c55e 40%, #22c55e 50%,' +  // 80–100: Bullish
-  ' #f97316 50%, #f97316 75%,' +  // 100–150: Overexposed
-  ' #dc2626 75%)'                  // 150–200: Danger
+  ' #dc2626 0%, #dc2626 20%,' +
+  ' #f97316 20%, #f97316 30%,' +
+  ' #eab308 30%, #eab308 40%,' +
+  ' #22c55e 40%, #22c55e 50%,' +
+  ' #f97316 50%, #f97316 75%,' +
+  ' #dc2626 75%)'
 
 function naaimLabel(v) {
   if (v == null) return 'No data'
@@ -218,26 +228,24 @@ function naaimLabel(v) {
   return 'Danger: Leveraged'
 }
 
-function NaaimMeter({ naaim }) {
-  const v     = naaim?.value
-  const color = naaimColor(v)
-  const cursorPct = v != null ? (Math.min(200, Math.max(0, v)) / 200) * 100 : null
+function NaaimMeter({ value, date }) {
+  const color      = naaimColor(value)
+  const cursorPct  = value != null ? (Math.min(200, Math.max(0, value)) / 200) * 100 : null
 
   return (
     <div>
       <div className="flex items-end justify-between mb-4">
         <div>
           <span className="text-5xl font-bold tabular-nums leading-none" style={{ color }}>
-            {v != null ? v.toFixed(1) : '—'}
+            {value != null ? value.toFixed(1) : '—'}
           </span>
           <div className="text-sm font-semibold mt-1.5" style={{ color }}>
-            {naaimLabel(v)}
+            {naaimLabel(value)}
           </div>
         </div>
-        <span className="text-xs text-gray-600 mb-1">as of {naaim?.date ?? '—'}</span>
+        {date && <span className="text-xs text-gray-600 mb-1">as of {date}</span>}
       </div>
 
-      {/* Gradient bar + white cursor */}
       <div className="relative h-3 rounded-full" style={{ background: NAAIM_GRADIENT }}>
         {cursorPct != null && (
           <div
@@ -247,7 +255,6 @@ function NaaimMeter({ naaim }) {
         )}
       </div>
 
-      {/* Scale tick labels aligned to 0–200 */}
       <div className="relative mt-1.5 h-4 text-[9px] text-gray-700">
         <span className="absolute left-0">0</span>
         <span className="absolute -translate-x-1/2" style={{ left: '20%' }}>40</span>
@@ -260,17 +267,176 @@ function NaaimMeter({ naaim }) {
   )
 }
 
+function NaaimCard() {
+  const [stored,     setStored]     = useState(null)
+  const [ncLoading,  setNcLoading]  = useState(true)
+  const [valueInput, setValueInput] = useState('')
+  const [dateInput,  setDateInput]  = useState('')
+  const [editing,    setEditing]    = useState(false)
+  const [submitErr,  setSubmitErr]  = useState(null)
+  const [submitting, setSubmitting] = useState(false)
+  const [clearing,   setClearing]   = useState(false)
+
+  useEffect(() => {
+    fetch(`${API_BASE}/api/naaim`)
+      .then(r => r.json())
+      .then(data => { setStored(data); setNcLoading(false) })
+      .catch(() => setNcLoading(false))
+  }, [])
+
+  function resetInputs() {
+    setValueInput('')
+    setDateInput('')
+    setSubmitErr(null)
+  }
+
+  async function handleSubmit() {
+    const n = parseFloat(valueInput)
+    if (isNaN(n) || n < 0 || n > 200) {
+      setSubmitErr('Value must be a number between 0 and 200')
+      return
+    }
+    setSubmitting(true)
+    setSubmitErr(null)
+    try {
+      const res = await fetch(`${API_BASE}/api/naaim`, {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify({ value: n, date: dateInput.trim() || null }),
+      })
+      if (!res.ok) throw new Error((await res.json()).error ?? 'Server error')
+      setStored(await res.json())
+      resetInputs()
+      setEditing(false)
+    } catch (err) {
+      setSubmitErr(err.message)
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  async function handleClear() {
+    setClearing(true)
+    setSubmitErr(null)
+    try {
+      const res = await fetch(`${API_BASE}/api/naaim/clear`, { method: 'POST' })
+      if (!res.ok) throw new Error((await res.json()).error ?? 'Server error')
+      setStored(await res.json())
+      resetInputs()
+      setEditing(false)
+    } catch (err) {
+      setSubmitErr(err.message)
+    } finally {
+      setClearing(false)
+    }
+  }
+
+  const showInput = ncLoading || !stored?.updatedAt || editing
+
+  if (ncLoading) {
+    return (
+      <MetricCard title="NAAIM Exposure Index">
+        <div className="h-32 bg-gray-700 rounded animate-pulse" />
+      </MetricCard>
+    )
+  }
+
+  if (showInput) {
+    return (
+      <MetricCard
+        title="NAAIM Exposure Index — Manual Entry"
+        subtitle="Weekly survey of active manager equity exposure · 0–200 scale"
+      >
+        <div className="space-y-3">
+          <div className="flex items-center gap-3">
+            <span className="text-xs font-semibold text-gray-300 w-16 shrink-0">Value</span>
+            <input
+              type="number" min="0" max="200" step="0.1" required
+              value={valueInput}
+              onChange={e => { setValueInput(e.target.value); setSubmitErr(null) }}
+              onKeyDown={e => e.key === 'Enter' && handleSubmit()}
+              placeholder="0–200"
+              autoFocus
+              className="w-28 bg-gray-900 border border-gray-600 rounded px-2 py-1.5 text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-gray-400 font-mono text-right"
+            />
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="text-xs font-semibold text-gray-300 w-16 shrink-0">As of</span>
+            <input
+              type="text"
+              value={dateInput}
+              onChange={e => setDateInput(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && handleSubmit()}
+              placeholder="e.g. May 14, 2025"
+              className="w-40 bg-gray-900 border border-gray-600 rounded px-2 py-1.5 text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-gray-400"
+            />
+          </div>
+        </div>
+        {submitErr && <p className="text-xs text-red-400 mt-2">{submitErr}</p>}
+        <div className="flex gap-2 mt-4">
+          <button
+            onClick={handleSubmit} disabled={submitting || valueInput.trim() === ''}
+            className="px-4 py-1.5 bg-blue-700 hover:bg-blue-600 disabled:opacity-40 rounded text-xs text-white transition-colors"
+          >
+            {submitting ? 'Saving…' : 'Save'}
+          </button>
+          {stored?.updatedAt && (
+            <button
+              onClick={() => { setEditing(false); resetInputs() }}
+              className="px-4 py-1.5 bg-gray-700 hover:bg-gray-600 rounded text-xs text-gray-300 transition-colors"
+            >
+              Cancel
+            </button>
+          )}
+          {stored?.updatedAt && (
+            <button
+              onClick={handleClear} disabled={clearing}
+              className="px-4 py-1.5 bg-red-950 hover:bg-red-900 disabled:opacity-40 rounded text-xs text-red-300 border border-red-900 transition-colors"
+            >
+              {clearing ? 'Clearing…' : 'Clear'}
+            </button>
+          )}
+        </div>
+      </MetricCard>
+    )
+  }
+
+  return (
+    <MetricCard title="NAAIM Exposure Index" subtitle="Weekly survey · manually entered">
+      <NaaimMeter value={stored.value} date={stored.date} />
+      <div className="flex items-center justify-end gap-3 text-[10px] mt-3 pt-2 border-t border-gray-700">
+        <span className="text-gray-700">
+          {new Date(stored.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+        </span>
+        <button
+          onClick={() => setEditing(true)}
+          className="text-blue-700 hover:text-blue-400 transition-colors"
+        >
+          Edit
+        </button>
+        <button
+          onClick={handleClear} disabled={clearing}
+          className="text-red-700 hover:text-red-400 disabled:opacity-40 transition-colors"
+        >
+          Clear
+        </button>
+      </div>
+    </MetricCard>
+  )
+}
+
 // ── 3. Secondary Breadth — Finviz screener counts ────────────────────────────
 
+// tiers: [t1,t2,t3,t4] — calibrated per column so each column's full range maps to all 5 shades
 const SEC_BADGES = [
-  { label: 'Up 20%+ Quarter',  key: 'quarterUp20',  dir: 'up'   },
-  { label: 'Down 20%+ Quarter',key: 'quarterDown20', dir: 'down' },
-  { label: 'Up 20%+ Month',    key: 'monthUp20',    dir: 'up'   },
-  { label: 'Down 20%+ Month',  key: 'monthDown20',  dir: 'down' },
-  { label: 'Up 50%+ Month',    key: 'monthUp50',    dir: 'up'   },
-  { label: 'Down 50%+ Month',  key: 'monthDown50',  dir: 'down' },
-  { label: 'Up 10%+ Month',  key: 'monthUp10',    dir: 'up'   },
-  { label: 'Down 10%+ Month',key: 'monthDown10',  dir: 'down' },
+  { label: 'Up 20%+ Quarter',   key: 'quarterUp20',  dir: 'up',   tiers: [280, 340, 400, 460] },
+  { label: 'Down 20%+ Quarter', key: 'quarterDown20', dir: 'down', tiers: [260, 320, 375, 430] },
+  { label: 'Up 20%+ Month',     key: 'monthUp20',    dir: 'up',   tiers: [80,  130, 175, 220] },
+  { label: 'Down 20%+ Month',   key: 'monthDown20',  dir: 'down', tiers: [70,  115, 160, 210] },
+  { label: 'Up 50%+ Month',     key: 'monthUp50',    dir: 'up',   tiers: [10,  22,  38,  55]  },
+  { label: 'Down 50%+ Month',   key: 'monthDown50',  dir: 'down', tiers: [2,   5,   10,  18]  },
+  { label: 'Up 10%+ Month',     key: 'monthUp10',    dir: 'up',   tiers: [320, 420, 510, 590] },
+  { label: 'Down 10%+ Month',   key: 'monthDown10',  dir: 'down', tiers: [350, 460, 570, 660] },
 ]
 
 function SecondaryBreadthRow({ data, loading, error, partialFail, onRefresh, onOpenHistory, refreshing, refreshMsg, cooldownLeft }) {
@@ -428,12 +594,13 @@ function SecondaryBreadthHistoryModal({ history, onClose }) {
                   <td className="px-3 py-2 font-semibold text-gray-200 border border-gray-800 whitespace-nowrap">
                     {fmtHistoryDate(date)}
                   </td>
-                  {SEC_BADGES.map(({ key, dir }) => {
+                  {SEC_BADGES.map(({ key, dir, tiers }) => {
                     const value = record?.perf?.[key]
+                    const colorClass = historyColor(value, dir, tiers)
                     return (
                       <td
                         key={key}
-                        className={`px-3 py-2 text-center font-mono tabular-nums border border-gray-800 ${value == null ? 'text-gray-700' : dir === 'up' ? 'bg-emerald-900/80 text-emerald-100' : 'bg-red-950/80 text-red-100'}`}
+                        className={`px-3 py-2 text-center font-mono tabular-nums border border-gray-800 ${colorClass}`}
                       >
                         {value ?? ''}
                       </td>
@@ -652,21 +819,15 @@ function MaBreathCard() {
 
 // ── 5. Advance / Decline — manual input ──────────────────────────────────────
 
-function parseAdvDecText(text) {
-  // Extract all digit groups (handle commas like 2,350)
-  const nums = (text.match(/\d[\d,]*/g) ?? []).map(s => parseInt(s.replace(/,/g, ''), 10))
-  if (nums.length < 2 || nums.some(isNaN)) return null
-  return { advancing: nums[0], declining: nums[1], unchanged: nums[2] ?? 0 }
-}
-
 function AdvDecCard() {
-  const [advDec,      setAdvDec]      = useState(null)
-  const [adLoading,   setAdLoading]   = useState(true)
-  const [inputText,   setInputText]   = useState('')
-  const [editing,     setEditing]     = useState(false)
-  const [submitError, setSubmitError] = useState(null)
-  const [submitting,  setSubmitting]  = useState(false)
-  const [clearing,    setClearing]    = useState(false)
+  const [advDec,         setAdvDec]         = useState(null)
+  const [adLoading,      setAdLoading]      = useState(true)
+  const [advancingInput, setAdvancingInput] = useState('')
+  const [decliningInput, setDecliningInput] = useState('')
+  const [editing,        setEditing]        = useState(false)
+  const [submitError,    setSubmitError]    = useState(null)
+  const [submitting,     setSubmitting]     = useState(false)
+  const [clearing,       setClearing]       = useState(false)
 
   useEffect(() => {
     fetch(`${API_BASE}/api/adv-dec`)
@@ -675,23 +836,28 @@ function AdvDecCard() {
       .catch(() => setAdLoading(false))
   }, [])
 
+  function resetInputs() {
+    setAdvancingInput('')
+    setDecliningInput('')
+    setSubmitError(null)
+  }
+
   async function handleSubmit() {
-    const parsed = parseAdvDecText(inputText)
-    if (!parsed) {
-      setSubmitError('Could not parse — try "2350 advancers, 1150 decliners"')
-      return
-    }
+    const adv = parseInt(advancingInput.replace(/,/g, ''), 10)
+    const dec = parseInt(decliningInput.replace(/,/g, ''), 10)
+    if (isNaN(adv) || adv < 0) { setSubmitError('Advancing must be a positive number'); return }
+    if (isNaN(dec) || dec < 0) { setSubmitError('Declining must be a positive number'); return }
     setSubmitting(true)
     setSubmitError(null)
     try {
       const res = await fetch(`${API_BASE}/api/adv-dec`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify(parsed),
+        body:    JSON.stringify({ advancing: adv, declining: dec, unchanged: 0 }),
       })
       if (!res.ok) throw new Error((await res.json()).error ?? 'Server error')
       setAdvDec(await res.json())
-      setInputText('')
+      resetInputs()
       setEditing(false)
     } catch (err) {
       setSubmitError(err.message)
@@ -707,7 +873,7 @@ function AdvDecCard() {
       const res = await fetch(`${API_BASE}/api/adv-dec/clear`, { method: 'POST' })
       if (!res.ok) throw new Error((await res.json()).error ?? 'Server error')
       setAdvDec(await res.json())
-      setInputText('')
+      resetInputs()
       setEditing(false)
     } catch (err) {
       setSubmitError(err.message)
@@ -717,6 +883,7 @@ function AdvDecCard() {
   }
 
   const showInput = !advDec || editing
+  const inputComplete = advancingInput.trim() !== '' && decliningInput.trim() !== ''
 
   if (adLoading) {
     return (
@@ -730,28 +897,46 @@ function AdvDecCard() {
     return (
       <MetricCard
         title="Advance / Decline"
-        subtitle="Paste today's NYSE or S&P 500 advancing/declining counts · resets 4 PM ET"
+        subtitle="Enter today's NYSE or S&P 500 advancing/declining counts · resets 4 PM ET"
       >
-        <input
-          value={inputText}
-          onChange={e => { setInputText(e.target.value); setSubmitError(null) }}
-          onKeyDown={e => e.key === 'Enter' && handleSubmit()}
-          placeholder="e.g.  2350 advancers, 1150 decliners"
-          className="w-full bg-gray-900 border border-gray-600 rounded-lg px-3 py-2.5 text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-gray-400 font-mono"
-          autoFocus={editing}
-        />
+        <div className="flex items-center gap-3">
+          <div className="flex flex-col gap-1">
+            <label className="text-[10px] text-emerald-600 font-semibold uppercase tracking-wide">Advancing</label>
+            <input
+              type="number" min="0" step="1"
+              value={advancingInput}
+              onChange={e => { setAdvancingInput(e.target.value); setSubmitError(null) }}
+              onKeyDown={e => e.key === 'Enter' && handleSubmit()}
+              placeholder="e.g. 2350"
+              autoFocus={editing || !advDec}
+              className="w-32 bg-gray-900 border border-emerald-900 rounded-lg px-3 py-2.5 text-sm text-emerald-300 placeholder-gray-600 focus:outline-none focus:border-emerald-600 font-mono text-right"
+            />
+          </div>
+          <span className="text-gray-700 text-xl font-extralight mt-5">vs</span>
+          <div className="flex flex-col gap-1">
+            <label className="text-[10px] text-red-600 font-semibold uppercase tracking-wide">Declining</label>
+            <input
+              type="number" min="0" step="1"
+              value={decliningInput}
+              onChange={e => { setDecliningInput(e.target.value); setSubmitError(null) }}
+              onKeyDown={e => e.key === 'Enter' && handleSubmit()}
+              placeholder="e.g. 1150"
+              className="w-32 bg-gray-900 border border-red-900 rounded-lg px-3 py-2.5 text-sm text-red-300 placeholder-gray-600 focus:outline-none focus:border-red-700 font-mono text-right"
+            />
+          </div>
+        </div>
         {submitError && <p className="text-xs text-red-400 mt-1.5">{submitError}</p>}
         <div className="flex gap-2 mt-3">
           <button
             onClick={handleSubmit}
-            disabled={submitting || !inputText.trim()}
+            disabled={submitting || !inputComplete}
             className="px-4 py-1.5 bg-blue-700 hover:bg-blue-600 disabled:opacity-40 rounded text-xs text-white transition-colors"
           >
             {submitting ? 'Saving…' : 'Save'}
           </button>
           {advDec && (
             <button
-              onClick={() => { setEditing(false); setSubmitError(null) }}
+              onClick={() => { setEditing(false); resetInputs() }}
               className="px-4 py-1.5 bg-gray-700 hover:bg-gray-600 rounded text-xs text-gray-300 transition-colors"
             >
               Cancel
@@ -763,7 +948,7 @@ function AdvDecCard() {
               disabled={clearing}
               className="px-4 py-1.5 bg-red-950 hover:bg-red-900 disabled:opacity-40 rounded text-xs text-red-300 border border-red-900 transition-colors"
             >
-              {clearing ? 'Clearingâ€¦' : 'Clear'}
+              {clearing ? 'Clearing…' : 'Clear'}
             </button>
           )}
         </div>
@@ -973,7 +1158,7 @@ export function BreadthIndicators() {
           <div className="flex items-center gap-3 bg-gray-800/60 border border-gray-700 rounded-lg px-4 py-3">
             <div className="w-2 h-2 rounded-full bg-blue-400 animate-pulse shrink-0" />
             <span className="text-sm text-gray-400">
-              Fetching CNN Fear &amp; Greed and NAAIM data…
+              Fetching CNN Fear &amp; Greed data…
             </span>
           </div>
           <div className="grid lg:grid-cols-2 gap-4">
@@ -998,11 +1183,7 @@ export function BreadthIndicators() {
               <FearGreedBar fg={data.fearGreed} />
             </MetricCard>
 
-            <MetricCard
-              title="NAAIM Exposure Index"
-            >
-              <NaaimMeter naaim={data.naaim} />
-            </MetricCard>
+            <NaaimCard />
           </div>
 
           {/* Row 2: Secondary Breadth — Finviz screener */}

@@ -18,6 +18,7 @@ import { getMarketData } from './services/marketDataService.js'
 import { getChartData, VALID_INTERVALS, VALID_SYMBOL } from './services/chartDataService.js'
 import { getBreadthData } from './services/breadthDataService.js'
 import { getAdvDec, setAdvDec, clearAdvDec } from './services/advDecService.js'
+import { getNaaim, setNaaim, clearNaaim }     from './services/naaimService.js'
 import { getMaBreath, setMaBreath, clearMaBreath } from './services/maBreathService.js'
 import { getSecondaryBreadth, refreshSecondaryBreadth } from './services/secondaryBreadthService.js'
 import { getSectorRS, refreshSectorRS }               from './services/sectorRSService.js'
@@ -130,6 +131,24 @@ app.post('/api/ma-breadth', (req, res) => {
 
 app.post('/api/ma-breadth/clear', (req, res) => {
   res.json(clearMaBreath())
+})
+
+// NAAIM Exposure Index — manually entered
+app.get('/api/naaim', (req, res) => {
+  res.json(getNaaim())
+})
+
+app.post('/api/naaim', (req, res) => {
+  const { value, date } = req.body ?? {}
+  const n = parseFloat(value)
+  if (isNaN(n) || n < 0 || n > 200) {
+    return res.status(400).json({ error: 'value must be a number between 0 and 200' })
+  }
+  res.json(setNaaim({ value: n, date: date ?? null }))
+})
+
+app.post('/api/naaim/clear', (req, res) => {
+  res.json(clearNaaim())
 })
 
 // Sector RS — price + performance + RS scores for 11 SPDR sector ETFs
