@@ -1,10 +1,36 @@
-/**
- * TickerCard.jsx
- * --------------
- * Displays a single ticker: symbol, human name, current price,
- * % change (green/red), and a 5-day hourly sparkline area chart.
- * Clicking the card opens ChartModal (handled by the parent via onClick prop).
- */
+import { useEffect, useRef, useState } from 'react'
+
+const TV_SYMBOL_MAP = {
+  'SPY':     'AMEX:SPY',
+  'QQQ':     'NASDAQ:QQQ',
+  'DIA':     'AMEX:DIA',
+  'IWM':     'AMEX:IWM',
+  'RSP':     'AMEX:RSP',
+  '^GSPC':   'SP:SPX',
+  '^HSI':    'HKEX:HSI',
+  'EWJ':     'AMEX:EWJ',
+  'EWG':     'AMEX:EWG',
+  'EWU':     'AMEX:EWU',
+  'EEM':     'AMEX:EEM',
+  'FXI':     'AMEX:FXI',
+  'CL=F':    'NYMEX:CL1!',
+  'GC=F':    'COMEX:GC1!',
+  'SI=F':    'COMEX:SI1!',
+  'PL=F':    'NYMEX:PL1!',
+  'HG=F':    'COMEX:HG1!',
+  'NG=F':    'NYMEX:NG1!',
+  'BTC-USD': 'BITSTAMP:BTCUSD',
+  'ETH-USD': 'BITSTAMP:ETHUSD',
+  'SOL-USD': 'COINBASE:SOLUSD',
+  '^VIX':    'CBOE:VIX',
+  'DXY':     'TVC:DXY',
+  '^IRX':    'TVC:IRX',
+  '^TNX':    'TVC:TNX',
+  '^TYX':    'TVC:TYX',
+  'TLT':     'NASDAQ:TLT',
+  'HYG':     'AMEX:HYG',
+}
+
 const YIELD_SYMBOLS = new Set(['^TNX', '^IRX', '^TYX'])
 
 function formatPrice(symbol, price) {
@@ -15,38 +41,8 @@ function formatPrice(symbol, price) {
   if (symbol === '^HSI')    return price.toLocaleString('en-US', { maximumFractionDigits: 0 })
   if (symbol === 'BTC-USD' || symbol === 'ETH-USD')
     return `$${price.toLocaleString('en-US', { maximumFractionDigits: 0 })}`
-  if (price >= 1000)        return `$${price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  if (price >= 1000) return `$${price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
   return `$${price.toFixed(2)}`
-}
-
-function Sparkline({ data, color, symbol }) {
-  if (!data || data.length < 2) return null
-  const min = Math.min(...data)
-  const max = Math.max(...data)
-  const range = max - min || 1
-  const W = 200
-  const H = 56
-  const pad = 2
-  const pts = data.map((v, i) => {
-    const x = (i / (data.length - 1)) * W
-    const y = H - pad - ((v - min) / range) * (H - pad * 2)
-    return [x, y]
-  })
-  const linePts = pts.map(([x, y]) => `${x},${y}`).join(' ')
-  const areaPts = `0,${H} ${linePts} ${W},${H}`
-  const gradId  = `spk_${symbol.replace(/[^a-zA-Z0-9]/g, '_')}`
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-14 mt-3" preserveAspectRatio="none">
-      <defs>
-        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%"   stopColor={color} stopOpacity="0.35" />
-          <stop offset="100%" stopColor={color} stopOpacity="0"    />
-        </linearGradient>
-      </defs>
-      <polygon points={areaPts} fill={`url(#${gradId})`} />
-      <polyline points={linePts} fill="none" stroke={color} strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />
-    </svg>
-  )
 }
 
 function formatChange(changePercent) {
@@ -55,10 +51,69 @@ function formatChange(changePercent) {
   return `${sign}${changePercent.toFixed(2)}%`
 }
 
+function TradingViewChart({ symbol }) {
+  const wrapperRef  = useRef(null)
+  const [visible, setVisible] = useState(false)
+  const tvSym = TV_SYMBOL_MAP[symbol] ?? symbol
 
-export function TickerCard({ symbol, quote, sparkline, onClick }) {
+  // Only load the widget once the card scrolls into view
+  useEffect(() => {
+    const el = wrapperRef.current
+    if (!el) return
+    const observer = new IntersectionObserver(
+      ([entry]) => { if (entry.isIntersecting) setVisible(true) },
+      { threshold: 0.1 }
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    if (!visible || !wrapperRef.current) return
+    wrapperRef.current.innerHTML = ''
+
+    const container = document.createElement('div')
+    container.className = 'tradingview-widget-container'
+    container.style.cssText = 'height:100%;width:100%;'
+
+    const widgetDiv = document.createElement('div')
+    widgetDiv.className = 'tradingview-widget-container__widget'
+    widgetDiv.style.cssText = 'height:calc(100% - 32px);width:100%;'
+
+    const script = document.createElement('script')
+    script.type = 'text/javascript'
+    script.src = 'https://s3.tradingview.com/external-embedding/embed-widget-mini-symbol-overview.js'
+    script.async = true
+    script.textContent = JSON.stringify({
+      symbol:          tvSym,
+      width:           '100%',
+      height:          '100%',
+      locale:          'en',
+      dateRange:       '1W',
+      colorTheme:      'dark',
+      isTransparent:   true,
+      autosize:        true,
+      chartOnly:       true,
+      noTimeScale:     false,
+    })
+
+    container.appendChild(widgetDiv)
+    container.appendChild(script)
+    wrapperRef.current.appendChild(container)
+
+    return () => {
+      if (wrapperRef.current) wrapperRef.current.innerHTML = ''
+    }
+  }, [visible, tvSym])
+
+  return (
+    // pointer-events none keeps the card click handler working
+    <div ref={wrapperRef} className="w-full h-44 mt-3" style={{ pointerEvents: 'none' }} />
+  )
+}
+
+export function TickerCard({ symbol, quote, onClick }) {
   const isPositive = (quote?.changePercent ?? 0) >= 0
-  const color      = isPositive ? '#10b981' : '#ef4444'
 
   return (
     <div
@@ -68,13 +123,13 @@ export function TickerCard({ symbol, quote, sparkline, onClick }) {
       tabIndex={0}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onClick?.(symbol) }}
     >
+      {/* Header: symbol / name / price / change */}
       <div className="flex justify-between items-start">
         <div className="min-w-0 flex-1 pr-2">
           <div className="flex items-center gap-1.5">
             <span className="text-xs font-mono text-gray-500 uppercase tracking-wider truncate">
               {symbol}
             </span>
-            {/* Expand icon — appears on hover to hint the card is clickable */}
             <svg
               className="w-3 h-3 text-gray-700 group-hover:text-gray-500 transition-colors shrink-0"
               fill="none" stroke="currentColor" viewBox="0 0 24 24"
@@ -97,7 +152,8 @@ export function TickerCard({ symbol, quote, sparkline, onClick }) {
         </div>
       </div>
 
-      <Sparkline data={sparkline} color={color} symbol={symbol} />
+      {/* TradingView live chart */}
+      <TradingViewChart symbol={symbol} />
 
       {/* 1D / 1W / YTD performance boxes */}
       <div className="flex gap-1 mt-2">
@@ -112,9 +168,7 @@ export function TickerCard({ symbol, quote, sparkline, onClick }) {
               value == null ? 'text-gray-600' :
               value >= 0   ? 'text-emerald-400' : 'text-red-400'
             }`}>
-              {value == null
-                ? '—'
-                : `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`}
+              {value == null ? '—' : `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`}
             </div>
           </div>
         ))}

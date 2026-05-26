@@ -32,20 +32,22 @@ function SkeletonCard() {
           <div className="h-3 w-14 bg-gray-700 rounded ml-auto" />
         </div>
       </div>
-      <div className="h-14 mt-3 bg-gray-700 rounded" />
+      <div className="h-44 mt-3 bg-gray-700 rounded" />
       <div className="h-8 mt-2 bg-gray-700 rounded" />
     </div>
   )
 }
 
+const CARD_COLS = 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+
 const SECTIONS = [
-  { label: 'US Indices',          key: 'US_INDICES',    cols: 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6' },
-  { label: 'International',       key: 'INTERNATIONAL', cols: 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6' },
-  { label: 'Commodities',         key: 'COMMODITIES',   cols: 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6' },
-  { label: 'Crypto',              key: 'CRYPTO',        cols: 'grid-cols-1 sm:grid-cols-3'                },
-  { label: 'Volatility & Dollar', key: 'VOL_DOLLAR',    cols: 'grid-cols-2'                               },
-  { label: 'Rates',               key: 'RATES',         cols: 'grid-cols-1 sm:grid-cols-3'                },
-  { label: 'Bonds',               key: 'BONDS',         cols: 'grid-cols-2'                               },
+  { label: 'US Indices',          key: 'US_INDICES'    },
+  { label: 'International',       key: 'INTERNATIONAL' },
+  { label: 'Commodities',         key: 'COMMODITIES'   },
+  { label: 'Crypto',              key: 'CRYPTO'        },
+  { label: 'Volatility & Dollar', key: 'VOL_DOLLAR'    },
+  { label: 'Rates',               key: 'RATES'         },
+  { label: 'Bonds',               key: 'BONDS'         },
 ]
 
 export function MacroOverview() {
@@ -65,7 +67,7 @@ export function MacroOverview() {
           <div>
             <h1 className="text-xl font-bold text-white">Macro Overview</h1>
             <p className="text-xs text-gray-600 mt-0.5">
-              Live via yfinance · auto-refreshes every 60s · click any card for chart
+              Live via yfinance · click Refresh to update prices · click any card for chart
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -99,12 +101,12 @@ export function MacroOverview() {
         )}
 
         {/* Sections — driven by SECTIONS config */}
-        {SECTIONS.map(({ label, key, cols }) => {
+        {SECTIONS.map(({ label, key }) => {
           const tickers = groupMap[key]
           return (
             <div key={key} className="space-y-3">
               <SectionLabel>{label}</SectionLabel>
-              <div className={`grid ${cols} gap-4`}>
+              <div className={`grid ${CARD_COLS} gap-4`}>
                 {loading
                   ? Array(tickers.length).fill(0).map((_, i) => <SkeletonCard key={i} />)
                   : tickers.map((sym) => (
