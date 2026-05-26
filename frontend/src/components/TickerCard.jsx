@@ -1,38 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import { createChart, CandlestickSeries } from 'lightweight-charts'
 
-// Symbols confirmed free in TradingView embedded mini-chart widget.
-// TVC: and CBOE: symbols require a paid subscription for external embeds —
-// any symbol omitted here falls back to the yfinance SVG sparkline.
-const TV_SYMBOL_MAP = {
-  'SPY':     'AMEX:SPY',
-  'QQQ':     'NASDAQ:QQQ',
-  'DIA':     'AMEX:DIA',
-  'IWM':     'AMEX:IWM',
-  'RSP':     'AMEX:RSP',
-  '^GSPC':   'SP:SPX',
-  '^HSI':    'HKEX:HSI',
-  'EWJ':     'AMEX:EWJ',
-  'EWG':     'AMEX:EWG',
-  'EWU':     'AMEX:EWU',
-  'EEM':     'AMEX:EEM',
-  'FXI':     'AMEX:FXI',
-  'CL=F':    'AMEX:USO',   // NYMEX:CL1! requires CME subscription → proxy ETF
-  'GC=F':    'AMEX:GLD',   // COMEX:GC1! requires CME subscription → proxy ETF
-  'SI=F':    'AMEX:SLV',   // COMEX:SI1! requires CME subscription → proxy ETF
-  'PL=F':    'AMEX:PPLT',  // NYMEX:PL1! requires CME subscription → proxy ETF
-  'HG=F':    'AMEX:CPER',  // COMEX:HG1! requires CME subscription → proxy ETF
-  'NG=F':    'AMEX:UNG',   // NYMEX:NG1! requires CME subscription → proxy ETF
-  'BTC-USD': 'BITSTAMP:BTCUSD',
-  'ETH-USD': 'BITSTAMP:ETHUSD',
-  'SOL-USD': 'COINBASE:SOLUSD',
-  'TLT':     'NASDAQ:TLT',
-  'HYG':     'AMEX:HYG',
-  // ^VIX  → CBOE:VIX  requires subscription in embeds → SVG fallback
-  // DXY   → TVC:DXY   requires subscription in embeds → SVG fallback
-  // ^IRX  → TVC:IRX   requires subscription in embeds → SVG fallback
-  // ^TNX  → TVC:TNX   requires subscription in embeds → SVG fallback
-  // ^TYX  → TVC:TYX   requires subscription in embeds → SVG fallback
-}
+const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:3000'
 
 const YIELD_SYMBOLS = new Set(['^TNX', '^IRX', '^TYX'])
 
@@ -54,121 +23,95 @@ function formatChange(changePercent) {
   return `${sign}${changePercent.toFixed(2)}%`
 }
 
-// ── SVG sparkline fallback (Catmull-Rom smooth curve) ──────────────────────
-function catmullRomPath(pts) {
-  if (pts.length < 2) return ''
-  let d = `M ${pts[0][0]},${pts[0][1]}`
-  for (let i = 0; i < pts.length - 1; i++) {
-    const p0 = pts[Math.max(0, i - 1)]
-    const p1 = pts[i]
-    const p2 = pts[i + 1]
-    const p3 = pts[Math.min(pts.length - 1, i + 2)]
-    const cp1x = p1[0] + (p2[0] - p0[0]) / 6
-    const cp1y = p1[1] + (p2[1] - p0[1]) / 6
-    const cp2x = p2[0] - (p3[0] - p1[0]) / 6
-    const cp2y = p2[1] - (p3[1] - p1[1]) / 6
-    d += ` C ${cp1x},${cp1y} ${cp2x},${cp2y} ${p2[0]},${p2[1]}`
-  }
-  return d
-}
-
-function SvgSparkline({ data, color, symbol }) {
-  if (!data || data.length < 2) return <div className="w-full h-44 mt-3 bg-gray-900/40 rounded" />
-  const min = Math.min(...data)
-  const max = Math.max(...data)
-  const range = max - min || 1
-  const W = 200, H = 160, pad = 4
-  const pts = data.map((v, i) => [
-    (i / (data.length - 1)) * W,
-    H - pad - ((v - min) / range) * (H - pad * 2),
-  ])
-  const linePath = catmullRomPath(pts)
-  const areaPath = `${linePath} L ${W},${H} L 0,${H} Z`
-  const gradId   = `spk_${symbol.replace(/[^a-zA-Z0-9]/g, '_')}`
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-44 mt-3" preserveAspectRatio="none">
-      <defs>
-        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%"   stopColor={color} stopOpacity="0.4" />
-          <stop offset="100%" stopColor={color} stopOpacity="0"   />
-        </linearGradient>
-      </defs>
-      <path d={areaPath} fill={`url(#${gradId})`} />
-      <path d={linePath} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-// ── TradingView mini chart (lazy-loaded via IntersectionObserver) ───────────
-function TradingViewChart({ symbol, sparkline, color }) {
-  const tvSym = TV_SYMBOL_MAP[symbol]
-
-  // Symbol not in free map → use SVG fallback immediately
-  if (!tvSym) return <SvgSparkline data={sparkline} color={color} symbol={symbol} />
-
-  return <TvWidget tvSym={tvSym} />
-}
-
-function TvWidget({ tvSym }) {
-  const wrapperRef = useRef(null)
+function CandleMiniChart({ symbol }) {
+  const containerRef = useRef(null)
+  const chartRef     = useRef(null)
   const [visible, setVisible] = useState(false)
+  const [loaded,  setLoaded]  = useState(false)
 
+  // Only initialise once the card enters the viewport
   useEffect(() => {
-    const el = wrapperRef.current
+    const el = containerRef.current
     if (!el) return
-    const observer = new IntersectionObserver(
+    const io = new IntersectionObserver(
       ([entry]) => { if (entry.isIntersecting) setVisible(true) },
       { threshold: 0.1 }
     )
-    observer.observe(el)
-    return () => observer.disconnect()
+    io.observe(el)
+    return () => io.disconnect()
   }, [])
 
   useEffect(() => {
-    if (!visible || !wrapperRef.current) return
-    wrapperRef.current.innerHTML = ''
+    if (!visible || loaded || !containerRef.current) return
+    setLoaded(true)
 
-    const container = document.createElement('div')
-    container.className = 'tradingview-widget-container'
-    container.style.cssText = 'height:100%;width:100%;'
+    const container = containerRef.current
 
-    const widgetDiv = document.createElement('div')
-    widgetDiv.className = 'tradingview-widget-container__widget'
-    widgetDiv.style.cssText = 'height:calc(100% - 32px);width:100%;'
-
-    const script = document.createElement('script')
-    script.type = 'text/javascript'
-    script.src = 'https://s3.tradingview.com/external-embedding/embed-widget-mini-symbol-overview.js'
-    script.async = true
-    script.textContent = JSON.stringify({
-      symbol:        tvSym,
-      width:         '100%',
-      height:        '100%',
-      locale:        'en',
-      dateRange:     '1M',
-      colorTheme:    'dark',
-      isTransparent: true,
-      autosize:      true,
-      chartOnly:     true,
-      noTimeScale:   false,
+    const chart = createChart(container, {
+      width:  container.clientWidth,
+      height: container.clientHeight,
+      layout: {
+        background: { color: 'transparent' },
+        textColor:  '#475569',
+        fontSize:   10,
+      },
+      grid: {
+        vertLines: { color: 'rgba(30,41,59,0.6)' },
+        horzLines: { color: 'rgba(30,41,59,0.6)' },
+      },
+      crosshair:       { mode: 0 },
+      rightPriceScale: { visible: false },
+      leftPriceScale:  { visible: false },
+      timeScale: {
+        borderColor:    'transparent',
+        timeVisible:    false,
+        rightOffset:    2,
+        barSpacing:     6,
+        fixLeftEdge:    true,
+        fixRightEdge:   true,
+      },
+      handleScroll: false,
+      handleScale:  false,
     })
 
-    container.appendChild(widgetDiv)
-    container.appendChild(script)
-    wrapperRef.current.appendChild(container)
+    const candle = chart.addSeries(CandlestickSeries, {
+      upColor:         '#10b981',
+      downColor:       '#ef4444',
+      borderUpColor:   '#10b981',
+      borderDownColor: '#ef4444',
+      wickUpColor:     '#10b981',
+      wickDownColor:   '#ef4444',
+    })
 
-    return () => { if (wrapperRef.current) wrapperRef.current.innerHTML = '' }
-  }, [visible, tvSym])
+    chartRef.current = chart
 
-  return (
-    <div ref={wrapperRef} className="w-full h-44 mt-3" style={{ pointerEvents: 'none' }} />
-  )
+    fetch(`${API_BASE}/api/chart-data?symbol=${encodeURIComponent(symbol)}&interval=1d`)
+      .then(r => r.json())
+      .then(({ data }) => {
+        if (!Array.isArray(data) || data.length === 0) return
+        candle.setData(data.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })))
+        chart.timeScale().fitContent()
+      })
+      .catch(() => {})
+
+    const ro = new ResizeObserver(() => {
+      if (containerRef.current && chartRef.current)
+        chartRef.current.resize(containerRef.current.clientWidth, containerRef.current.clientHeight)
+    })
+    ro.observe(container)
+
+    return () => {
+      ro.disconnect()
+      chart.remove()
+      chartRef.current = null
+    }
+  }, [visible, symbol, loaded])
+
+  return <div ref={containerRef} className="w-full h-44 mt-3" />
 }
 
-// ── Card ────────────────────────────────────────────────────────────────────
-export function TickerCard({ symbol, quote, sparkline, onClick }) {
+export function TickerCard({ symbol, quote, onClick }) {
   const isPositive = (quote?.changePercent ?? 0) >= 0
-  const color      = isPositive ? '#10b981' : '#ef4444'
 
   return (
     <div
@@ -204,7 +147,7 @@ export function TickerCard({ symbol, quote, sparkline, onClick }) {
         </div>
       </div>
 
-      <TradingViewChart symbol={symbol} sparkline={sparkline} color={color} />
+      <CandleMiniChart symbol={symbol} />
 
       <div className="flex gap-1 mt-2">
         {[
