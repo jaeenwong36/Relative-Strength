@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react' // useState used for visible
 import { createChart, CandlestickSeries } from 'lightweight-charts'
 
 const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:3000'
@@ -26,8 +26,8 @@ function formatChange(changePercent) {
 function CandleMiniChart({ symbol }) {
   const containerRef = useRef(null)
   const chartRef     = useRef(null)
+  const loadedRef    = useRef(false)   // ref avoids re-render that destroys the chart
   const [visible, setVisible] = useState(false)
-  const [loaded,  setLoaded]  = useState(false)
 
   // Only initialise once the card enters the viewport
   useEffect(() => {
@@ -42,8 +42,8 @@ function CandleMiniChart({ symbol }) {
   }, [])
 
   useEffect(() => {
-    if (!visible || loaded || !containerRef.current) return
-    setLoaded(true)
+    if (!visible || loadedRef.current || !containerRef.current) return
+    loadedRef.current = true
 
     const container = containerRef.current
 
@@ -104,8 +104,9 @@ function CandleMiniChart({ symbol }) {
       ro.disconnect()
       chart.remove()
       chartRef.current = null
+      loadedRef.current = false
     }
-  }, [visible, symbol, loaded])
+  }, [visible, symbol])
 
   return <div ref={containerRef} className="w-full h-44 mt-3" />
 }
