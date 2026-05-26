@@ -15,7 +15,7 @@
 import 'dotenv/config'
 import express from 'express'
 import { getMarketData } from './services/marketDataService.js'
-import { getChartData, VALID_INTERVALS, VALID_SYMBOL } from './services/chartDataService.js'
+import { getChartData, VALID_INTERVALS, VALID_PERIODS, VALID_SYMBOL } from './services/chartDataService.js'
 import { getBreadthData } from './services/breadthDataService.js'
 import { getAdvDec, setAdvDec, clearAdvDec } from './services/advDecService.js'
 import { getNaaim, setNaaim, clearNaaim }     from './services/naaimService.js'
@@ -52,9 +52,9 @@ app.get('/api/market-data', async (req, res) => {
   }
 })
 
-// OHLCV candles — ?symbol=SPY&interval=1d
+// OHLCV candles — ?symbol=SPY&interval=1d[&period=3mo]
 app.get('/api/chart-data', async (req, res) => {
-  const { symbol, interval = '1d' } = req.query
+  const { symbol, interval = '1d', period } = req.query
 
   if (!symbol || !VALID_SYMBOL.test(symbol))
     return res.status(400).json({ error: 'Invalid or missing symbol' })
@@ -64,8 +64,13 @@ app.get('/api/chart-data', async (req, res) => {
       error: `Invalid interval. Supported: ${[...VALID_INTERVALS].join(', ')}`,
     })
 
+  if (period && !VALID_PERIODS.has(period))
+    return res.status(400).json({
+      error: `Invalid period. Supported: ${[...VALID_PERIODS].join(', ')}`,
+    })
+
   try {
-    res.json(await getChartData(symbol, interval))
+    res.json(await getChartData(symbol, interval, period ?? null))
   } catch (err) {
     console.error(`[chart-data ${symbol}:${interval}]`, err.message)
     res.status(500).json({ error: err.message })

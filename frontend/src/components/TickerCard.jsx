@@ -85,7 +85,7 @@ function CandleMiniChart({ symbol }) {
 
     chartRef.current = chart
 
-    fetch(`${API_BASE}/api/chart-data?symbol=${encodeURIComponent(symbol)}&interval=1d`)
+    fetch(`${API_BASE}/api/chart-data?symbol=${encodeURIComponent(symbol)}&interval=1d&period=3mo`)
       .then(r => r.json())
       .then(({ data }) => {
         if (!Array.isArray(data) || data.length === 0) return

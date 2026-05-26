@@ -986,7 +986,7 @@ function HoldingStat({ stats }) {
       {stats === null ? (
         <div className="text-lg font-bold tabular-nums text-gray-600">—</div>
       ) : (
-        <div className="mt-1 flex flex-col gap-0.5 text-xs tabular-nums">
+        <div className="mt-1 flex flex-col gap-0.5 text-sm tabular-nums">
           <span className="text-emerald-400">Winners&nbsp;&nbsp;{fmtDays(stats.avgHoldWinners)}</span>
           <span className="text-red-400">Losers&nbsp;&nbsp;&nbsp;&nbsp;{fmtDays(stats.avgHoldLosers)}</span>
         </div>
@@ -1002,7 +1002,7 @@ function AvgGainLossStat({ stats }) {
       {stats === null ? (
         <div className="text-lg font-bold tabular-nums text-gray-600">—</div>
       ) : (
-        <div className="mt-1 flex flex-col gap-0.5 text-xs tabular-nums">
+        <div className="mt-1 flex flex-col gap-0.5 text-sm tabular-nums">
           <span className="text-emerald-400">{stats.avgGain !== null ? fmtCurrency(stats.avgGain) : '—'}</span>
           <span className="text-red-400">{stats.avgLoss !== null ? fmtCurrency(stats.avgLoss) : '—'}</span>
         </div>

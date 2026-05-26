@@ -33,15 +33,20 @@ export const VALID_SYMBOL    = /^[\w\^\-=.]+$/   // allow tickers like ^TNX, CL=
 const cache    = new Map()   // key → { data, fetchedAt }
 const inflight = new Map()   // key → Promise  (deduplicates concurrent callers)
 
+export const VALID_PERIODS = new Set([
+  '1d','5d','1mo','3mo','6mo','1y','2y','5y','10y','ytd','max'
+])
+
 /**
  * Returns OHLCV candle data for the given symbol and interval.
  *
- * @param {string} symbol    Ticker (e.g. "SPY", "BTC-USD", "^TNX")
- * @param {string} interval  One of VALID_INTERVALS
+ * @param {string}      symbol    Ticker (e.g. "SPY", "BTC-USD", "^TNX")
+ * @param {string}      interval  One of VALID_INTERVALS
+ * @param {string|null} period    Optional yfinance period override (e.g. "3mo")
  * @returns {Promise<{ data, fetchedAt, cached, stale?, error? }>}
  */
-export async function getChartData(symbol, interval) {
-  const key  = `${symbol}:${interval}`
+export async function getChartData(symbol, interval, period = null) {
+  const key  = period ? `${symbol}:${interval}:${period}` : `${symbol}:${interval}`
   const ttl  = CACHE_TTL[interval]
   const now  = Date.now()
   const hit  = cache.get(key)
@@ -52,7 +57,8 @@ export async function getChartData(symbol, interval) {
 
   // ② Start a fetch if none is in-flight for this key
   if (!inflight.has(key)) {
-    const p = runPython(SCRIPT, [symbol, interval])
+    const args = period ? [symbol, interval, period] : [symbol, interval]
+    const p = runPython(SCRIPT, args)
       .then((data) => { cache.set(key, { data, fetchedAt: Date.now() }); return data })
       .finally(() => inflight.delete(key))
     inflight.set(key, p)

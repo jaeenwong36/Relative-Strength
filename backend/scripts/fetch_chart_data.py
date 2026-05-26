@@ -28,6 +28,14 @@ import yfinance as yf
 
 warnings.filterwarnings("ignore")
 
+# Mirror the same mapping used by fetch_market_data.py
+YF_SYMBOL_MAP = {
+    "DXY": "DX-Y.NYB",
+}
+YF_SYMBOL_FALLBACKS = {
+    "DXY": ["DX=F"],
+}
+
 
 def _history_with_retry(ticker, period, interval, max_retries=4):
     """Retry yfinance history on rate-limit errors with exponential backoff."""
@@ -67,18 +75,32 @@ def safe_float(val, decimals=6):
 
 def main():
     if len(sys.argv) < 3:
-        sys.stderr.write("Usage: fetch_chart_data.py <symbol> <interval>\n")
+        sys.stderr.write("Usage: fetch_chart_data.py <symbol> <interval> [period]\n")
         sys.exit(1)
 
     symbol   = sys.argv[1]
     interval = sys.argv[2]
     cfg      = INTERVAL_CONFIG.get(interval, INTERVAL_CONFIG["1d"])
 
-    ticker = yf.Ticker(symbol)
-    hist   = _history_with_retry(ticker, cfg["yf_period"], cfg["yf_interval"])
+    # Optional period override (e.g. "3mo" for mini-chart previews)
+    period = sys.argv[3] if len(sys.argv) >= 4 else cfg["yf_period"]
 
-    if hist.empty:
-        sys.stderr.write(f"No data returned for {symbol} at {interval}\n")
+    yf_sym    = YF_SYMBOL_MAP.get(symbol, symbol)
+    fallbacks = YF_SYMBOL_FALLBACKS.get(symbol, [])
+
+    hist = None
+    for candidate in [yf_sym] + fallbacks:
+        try:
+            t = yf.Ticker(candidate)
+            h = _history_with_retry(t, period, cfg["yf_interval"])
+            if h is not None and not h.empty:
+                hist = h
+                break
+        except Exception:
+            continue
+
+    if hist is None:
+        sys.stderr.write(f"No data returned for {symbol}\n")
         sys.stdout.write("[]")
         sys.stdout.flush()
         return

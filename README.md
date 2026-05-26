@@ -123,7 +123,7 @@ Shows broad market risk and participation indicators:
 - Fear & Greed meter.
 - NAAIM exposure meter.
 - Moving-average breadth values.
-- Secondary breadth counts from Finviz.
+- Secondary breadth counts from Pradeep Bonde's Market Monitor.
 - ATR extension data.
 - Manual advance/decline entry.
 
