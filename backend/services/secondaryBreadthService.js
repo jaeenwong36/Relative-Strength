@@ -1,13 +1,13 @@
 /**
  * secondaryBreadthService.js
  * --------------------------
- * File-based cache for Finviz secondary breadth data.
- * No automatic scheduling — data is refreshed manually via
- * POST /api/secondary-breadth/refresh.
+ * File-based cache for Stockbee Market Monitor breadth data
+ * (source: Pradeep Bonde's Google Sheet via stockbee.blogspot.com/p/mm.html).
  *
- * Rate limit: one refresh per 10 minutes (server-enforced).
- * Per-metric fallback: if a metric returns null, the previous cached value
- * for that metric is kept and hasPartialFailure is set.
+ * The Python script returns the full historical dataset on every fetch,
+ * so history is replaced wholesale each time rather than accumulated.
+ *
+ * Rate limit: one refresh per minute (no Finviz scraping — just a CSV download).
  */
 
 import { fileURLToPath }                          from 'url'
@@ -20,95 +20,62 @@ const SCRIPT     = join(__dirname, '../scripts/fetch_secondary_breadth.py')
 const CACHE_DIR  = join(__dirname, '../cache')
 const CACHE_FILE = join(CACHE_DIR, 'secondary_breadth.json')
 
-const TIMEOUT  = 120_000          // 8 sequential queries × 5 s max each
-const COOLDOWN = 10 * 60_000     // 10 minutes between manual refreshes
+const TIMEOUT       = 30_000        // CSV download should be fast
+const COOLDOWN      = 60_000        // 1 minute between manual refreshes
+const SCHEMA_VER    = 3             // bump when cache shape changes
 
 const PERF_KEYS = [
-  'quarterUp20', 'quarterDown20',
-  'monthUp20',   'monthDown20',
-  'monthUp50',   'monthDown50',
-  'monthUp10',   'monthDown10',
+  'up4Today',     'down4Today',
+  'ratio5Day',    'ratio10Day',
+  'up25Quarter',  'down25Quarter',
+  'up25Month',    'down25Month',
+  'up50Month',    'down50Month',
+  'up13In34Days', 'down13In34Days',
+  'wordenUniverse', 't2108', 'spValue',
 ]
 
-let cache             = null
-let cacheAt           = 0
-let hasPartialFailure = false
-let history           = []
-let inflight          = null
-let lastRefreshAt     = 0
+let cache         = null
+let cacheAt       = 0
+let history       = []
+let inflight      = null
+let lastRefreshAt = 0
 
 // ── Load persisted cache on startup ──────────────────────────────────────────
 
 mkdirSync(CACHE_DIR, { recursive: true })
 
 try {
-  const saved       = JSON.parse(readFileSync(CACHE_FILE, 'utf8'))
-  cache             = saved.data
-  cacheAt           = saved.cacheAt ?? 0
-  hasPartialFailure = saved.hasPartialFailure ?? false
-  history           = Array.isArray(saved.history) ? saved.history : []
-  console.log('[secondary-breadth] Loaded cache from disk:', new Date(cacheAt).toLocaleString())
+  const saved = JSON.parse(readFileSync(CACHE_FILE, 'utf8'))
+  if (saved.schemaVersion === SCHEMA_VER) {
+    cache   = saved.data
+    cacheAt = saved.cacheAt ?? 0
+    history = Array.isArray(saved.history) ? saved.history : []
+    console.log('[secondary-breadth] Loaded cache from disk:', new Date(cacheAt).toLocaleString())
+  } else {
+    console.log('[secondary-breadth] Schema version mismatch — cache cleared, click Refresh')
+  }
 } catch {
-  console.log('[secondary-breadth] No disk cache — use the Refresh button to fetch data')
+  console.log('[secondary-breadth] No disk cache — click Refresh to load Stockbee data')
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function writeCacheFile() {
   try {
-    writeFileSync(CACHE_FILE, JSON.stringify({ data: cache, cacheAt, hasPartialFailure, history }, null, 2))
+    writeFileSync(CACHE_FILE, JSON.stringify(
+      { schemaVersion: SCHEMA_VER, data: cache, cacheAt, history },
+      null, 2
+    ))
   } catch (err) {
     console.error('[secondary-breadth] Cache write failed:', err.message)
   }
 }
 
-function nyDateKey(ts = Date.now()) {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/New_York',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(new Date(ts))
-  const get = type => parts.find(part => part.type === type)?.value
-  return `${get('year')}-${get('month')}-${get('day')}`
-}
-
-function pruneHistory(now = Date.now()) {
-  const keepFrom = new Date(nyDateKey(now))
-  keepFrom.setUTCDate(keepFrom.getUTCDate() - 30)
-  const keepFromKey = keepFrom.toISOString().slice(0, 10)
-
-  history = history
-    .filter(row => row?.date >= keepFromKey)
+function pruneHistory(rows) {
+  // Keep up to 365 rows (trading days); sheet provides ~100+ anyway
+  return [...rows]
     .sort((a, b) => b.date.localeCompare(a.date))
-}
-
-function upsertHistoryRow() {
-  if (!cache?.perf) return
-
-  const row = {
-    date: nyDateKey(cache.fetchedAt ?? cacheAt),
-    perf: cache.perf,
-    fetchedAt: cache.fetchedAt,
-    cacheAt,
-    hasPartialFailure,
-  }
-
-  history = [
-    row,
-    ...history.filter(existing => existing?.date !== row.date),
-  ]
-  pruneHistory()
-}
-
-function ensureCacheInHistory() {
-  if (!cache?.perf) return false
-
-  const cacheDate = nyDateKey(cache.fetchedAt ?? cacheAt)
-  if (history.some(row => row?.date === cacheDate)) return false
-
-  upsertHistoryRow()
-  return true
+    .slice(0, 365)
 }
 
 async function _doFetch() {
@@ -120,27 +87,24 @@ async function _doFetch() {
     return { success: false, error: err.message }
   }
 
-  const prevPerf  = cache?.perf ?? {}
-  const newPerf   = {}
-  let   anyFailed = false
-
-  for (const key of PERF_KEYS) {
-    const val = fresh.perf?.[key]
-    if (val != null) {
-      newPerf[key] = val
-    } else {
-      newPerf[key] = prevPerf[key] ?? null
-      anyFailed    = true
-      console.warn(`[secondary-breadth] "${key}" returned null — keeping cached: ${prevPerf[key] ?? 'none'}`)
-    }
+  if (!Array.isArray(fresh.history) || fresh.history.length === 0) {
+    return { success: false, error: 'No data returned from sheet' }
   }
 
-  cache             = { perf: newPerf, fetchedAt: fresh.fetchedAt }
-  cacheAt           = Date.now()
-  hasPartialFailure = anyFailed
-  upsertHistoryRow()
+  const latestRow = fresh.history[0]
+
+  // Validate expected keys are present
+  const missingKeys = PERF_KEYS.filter(k => !(k in (latestRow.perf ?? {})))
+  if (missingKeys.length > 0) {
+    console.warn('[secondary-breadth] Missing keys in latest row:', missingKeys)
+  }
+
+  cache   = { perf: latestRow.perf, fetchedAt: fresh.fetchedAt, date: latestRow.date }
+  cacheAt = Date.now()
+  history = pruneHistory(fresh.history)
+
   writeCacheFile()
-  console.log(`[secondary-breadth] Cache updated at ${new Date(cacheAt).toLocaleString()} (partialFail=${anyFailed})`)
+  console.log(`[secondary-breadth] Cache updated — ${history.length} rows, latest: ${latestRow.date}`)
   return { success: true }
 }
 
@@ -153,10 +117,7 @@ function runFetch() {
 // ── Public API ────────────────────────────────────────────────────────────────
 
 export async function getSecondaryBreadth() {
-  const backfilled = ensureCacheInHistory()
-  pruneHistory()
-  if (backfilled) writeCacheFile()
-  if (cache) return { data: cache, fetchedAt: cacheAt, cached: true, hasPartialFailure, history }
+  if (cache) return { data: cache, fetchedAt: cacheAt, cached: true, hasPartialFailure: false, history }
   return { data: null, fetchedAt: null, cached: false, hasPartialFailure: false, history }
 }
 
@@ -167,18 +128,18 @@ export async function refreshSecondaryBreadth() {
   if (wait > 0) {
     const secs = Math.ceil(wait / 1000)
     console.log(`[secondary-breadth] Rate limited — ${secs}s remaining on cooldown`)
-    return { rateLimited: true, retryAfterSecs: secs, data: cache, fetchedAt: cacheAt, hasPartialFailure, history }
+    return { rateLimited: true, retryAfterSecs: secs, data: cache, fetchedAt: cacheAt, hasPartialFailure: false, history }
   }
 
   lastRefreshAt = now
-  console.log('[secondary-breadth] Manual refresh triggered')
+  console.log('[secondary-breadth] Refresh triggered — fetching Stockbee sheet')
 
   const result = await runFetch()
 
   return {
     data:              cache,
     fetchedAt:         cacheAt,
-    hasPartialFailure,
+    hasPartialFailure: false,
     history,
     error:             result?.success === false ? result.error : null,
   }

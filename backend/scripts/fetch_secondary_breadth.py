@@ -1,97 +1,115 @@
 """
 fetch_secondary_breadth.py
 ------------------------------------------------------------
-Fetches NYSE stock counts from Finviz screener for 8 performance filters.
-Runs sequentially with a 5-second per-query timeout.
-Called once daily at 4 PM ET by the Node.js cron task.
+Fetches market breadth data from Pradeep Bonde's (Stockbee)
+publicly published Google Sheet embedded on:
+  https://stockbee.blogspot.com/p/mm.html
+
+Returns all historical rows from the sheet.
+Called by secondaryBreadthService.js.
 """
 
+import csv
+import io
 import json
 import sys
-import re
-import os
-import requests
+import urllib.request
 from datetime import datetime, timezone
 
-# --- SILENT DEBUG LOGGER ---
-DIR_NAME = os.path.dirname(os.path.abspath(__file__))
-LOG_FILE = os.path.join(DIR_NAME, 'finviz_debug.log')
+SHEET_CSV_URL = (
+    'https://docs.google.com/spreadsheet/pub'
+    '?key=0Am_cU8NLIU20dEhiQnVHN3Nnc3B1S3J6eGhKZFo0N3c'
+    '&output=csv'
+)
 
-def log_debug(msg):
-    with open(LOG_FILE, 'a') as f:
-        f.write(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}\n")
+# (csv_index, json_key, type)
+COLUMNS = [
+    (0,  'date',           'date'),
+    (1,  'up4Today',       'int'),
+    (2,  'down4Today',     'int'),
+    (3,  'ratio5Day',      'float2'),
+    (4,  'ratio10Day',     'float2'),
+    (5,  'up25Quarter',    'int'),
+    (6,  'down25Quarter',  'int'),
+    (7,  'up25Month',      'int'),
+    (8,  'down25Month',    'int'),
+    (9,  'up50Month',      'int'),
+    (10, 'down50Month',    'int'),
+    (11, 'up13In34Days',   'int'),
+    (12, 'down13In34Days', 'int'),
+    (13, 'wordenUniverse', 'int'),
+    (14, 't2108',          'float2'),
+    (15, 'spValue',        'float2'),
+]
 
-def count_screener_fast(filter_codes):
-    """Makes a single request to Finviz and scrapes the total count."""
-    url = f"https://finviz.com/screener.ashx?v=111&f={filter_codes}"
 
-    headers = {
-        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_4) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/81.0.4044.138 Safari/537.36'
-    }
-
+def parse_date(s):
+    """Convert M/D/YYYY -> YYYY-MM-DD."""
+    s = s.strip()
     try:
-        response = requests.get(url, headers=headers, timeout=5)
+        return datetime.strptime(s, '%m/%d/%Y').strftime('%Y-%m-%d')
+    except ValueError:
+        return s
 
-        if response.status_code == 429:
-            log_debug(f"RATE LIMITED (429) for {filter_codes} — skipping, will use cached value")
-            return None
 
-        if response.status_code != 200:
-            log_debug(f"HTTP ERROR {response.status_code} for {filter_codes}")
-            return None
-
-        # Finviz formats the count as "#1 / 425 Total" or "4 Total"
-        match = re.search(r'count-text[^>]*>.*?([0-9,]+)\s*Total', response.text, re.IGNORECASE)
-
-        if not match:
-            match = re.search(r'screener-total[^>]*>.*?([0-9,]+)', response.text, re.IGNORECASE)
-
-        if match:
-            count = int(match.group(1).replace(',', ''))
-            log_debug(f"SUCCESS {filter_codes}: {count}")
-            return count
-
-        if "No ticker found" in response.text or ">0 Total<" in response.text:
-            log_debug(f"SUCCESS {filter_codes}: 0 (No matches found)")
-            return 0
-
-        log_debug(f"REGEX FAILED for {filter_codes} — could not find 'XXX Total' in HTML")
+def parse_val(s, typ):
+    s = s.strip().replace(',', '')
+    if not s:
+        return None
+    try:
+        if typ == 'int':
+            return int(float(s))
+        if typ in ('float', 'float2'):
+            f = round(float(s), 2)
+            return f
+        return s
+    except (ValueError, TypeError):
         return None
 
-    except requests.exceptions.Timeout:
-        log_debug(f"TIMEOUT (>5s) for {filter_codes} — skipping, will use cached value")
-        return None
-    except Exception as e:
-        log_debug(f"FATAL ERROR for {filter_codes}: {str(e)}")
-        return None
 
 def main():
-    log_debug("--- NEW RUN ---")
+    req = urllib.request.Request(
+        SHEET_CSV_URL,
+        headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'},
+    )
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        text = resp.read().decode('utf-8')
 
-    PERF_FILTERS = [
-        ('quarterUp20',   'exch_nyse,ta_perf_13w20o'),
-        ('quarterDown20', 'exch_nyse,ta_perf_13w20u'),
-        ('monthUp20',     'exch_nyse,ta_perf_4w20o'),
-        ('monthDown20',   'exch_nyse,ta_perf_4w20u'),
-        ('monthUp50',     'exch_nyse,ta_perf_4w50o'),
-        ('monthDown50',   'exch_nyse,ta_perf_4w50u'),
-        ('monthUp10',     'exch_nyse,ta_perf_4w10o'),
-        ('monthDown10',   'exch_nyse,ta_perf_4w10u'),
-    ]
+    reader = csv.reader(io.StringIO(text))
+    rows   = list(reader)
 
-    perf = {}
+    # rows[0] = group header, rows[1] = column names, rows[2:] = data
+    history = []
+    for row in rows[2:]:
+        if not row or not row[0].strip():
+            continue
 
-    for key, filter_codes in PERF_FILTERS:
-        perf[key] = count_screener_fast(filter_codes)
+        date_key = None
+        perf     = {}
 
-    output = {
-        'perf':      perf,
+        for idx, key, typ in COLUMNS:
+            if idx >= len(row):
+                if key != 'date':
+                    perf[key] = None
+                continue
+            if typ == 'date':
+                date_key = parse_date(row[idx])
+            else:
+                perf[key] = parse_val(row[idx], typ)
+
+        if date_key:
+            history.append({'date': date_key, 'perf': perf})
+
+    # Descending by date
+    history.sort(key=lambda r: r['date'], reverse=True)
+
+    out = {
+        'history':   history,
         'fetchedAt': datetime.now(timezone.utc).isoformat(),
     }
-
-    # Send clean JSON to Node.js
-    sys.stdout.write(json.dumps(output))
+    sys.stdout.write(json.dumps(out))
     sys.stdout.flush()
+
 
 if __name__ == '__main__':
     main()

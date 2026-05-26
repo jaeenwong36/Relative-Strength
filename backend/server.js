@@ -24,6 +24,7 @@ import { getSecondaryBreadth, refreshSecondaryBreadth } from './services/seconda
 import { getSectorRS, refreshSectorRS }               from './services/sectorRSService.js'
 import { getThemeTracker, refreshThemeTracker }       from './services/themeTrackerService.js'
 import { refreshTradeQuotes }                         from './services/tradeQuoteService.js'
+import { getTrades, setTrades }                       from './services/tradeLogService.js'
 
 const app  = express()
 const PORT = process.env.PORT || 3000
@@ -212,6 +213,20 @@ app.post('/api/theme-tracker/refresh', async (req, res) => {
 })
 
 // ── Start ─────────────────────────────────────────────────────────────────────
+// Trade Log — persistent backend storage (replaces localStorage)
+app.get('/api/trade-log', (req, res) => {
+  res.json(getTrades())
+})
+
+app.post('/api/trade-log', (req, res) => {
+  try {
+    const saved = setTrades(req.body)
+    res.json(saved)
+  } catch (err) {
+    res.status(400).json({ error: err.message })
+  }
+})
+
 app.post('/api/trade-quotes/refresh', async (req, res) => {
   try {
     const symbols = Array.isArray(req.body?.symbols) ? req.body.symbols : []

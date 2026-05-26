@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 const STORAGE_KEY = 'market-dashboard.trade-log.v1'
 const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:3000'
@@ -19,34 +19,32 @@ const blankAction = {
   actualRealizedPnl: '',
 }
 
-function loadTrades() {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
-    const parsed = raw ? JSON.parse(raw) : []
-    if (!Array.isArray(parsed)) return []
-
-    return parsed.map((trade) => ({
-      ...trade,
-      symbol: trade.symbol ?? 'Untitled',
-      stopLoss: toNumber(trade.stopLoss),
-      currentPrice: trade.currentPrice ?? '',
-      actualRealizedPnl: trade.actualRealizedPnl ?? '',
-      actions: Array.isArray(trade.actions) ? trade.actions.map((action) => ({
-        ...action,
-        id: action.id ?? crypto.randomUUID(),
-        type: action.type ?? 'add',
-        date: action.date ?? '',
-        price: toNumber(action.price),
-        shares: toNumber(action.shares),
-      })) : [],
-    }))
-  } catch {
-    return []
-  }
+function normaliseTrades(raw) {
+  if (!Array.isArray(raw)) return []
+  return raw.map((trade) => ({
+    ...trade,
+    symbol: trade.symbol ?? 'Untitled',
+    stopLoss: toNumber(trade.stopLoss),
+    currentPrice: trade.currentPrice ?? '',
+    actualRealizedPnl: trade.actualRealizedPnl ?? '',
+    actions: Array.isArray(trade.actions) ? trade.actions.map((action) => ({
+      ...action,
+      id: action.id ?? crypto.randomUUID(),
+      type: action.type ?? 'add',
+      date: action.date ?? '',
+      price: toNumber(action.price),
+      shares: toNumber(action.shares),
+    })) : [],
+  }))
 }
 
-function saveTrades(trades) {
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(trades))
+function readLocalStorage() {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY)
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
 }
 
 function toNumber(value) {
@@ -123,7 +121,8 @@ function summarizeTrade(trade) {
 }
 
 export function MySetups() {
-  const [trades, setTrades] = useState(loadTrades)
+  const [trades, setTradesState] = useState([])
+  const [loading, setLoading] = useState(true)
   const [showNewTrade, setShowNewTrade] = useState(false)
   const [newTrade, setNewTrade] = useState(blankNewTrade)
   const [activeTradeId, setActiveTradeId] = useState(null)
@@ -135,9 +134,57 @@ export function MySetups() {
     cooldownLeft: 0,
   })
 
+  const saveRef = useRef(null)
+
+  const persistTrades = useCallback(async (nextTrades) => {
+    try {
+      await fetch(`${API_BASE}/api/trade-log`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(nextTrades),
+      })
+    } catch (err) {
+      console.error('[trade-log] Save failed:', err.message)
+    }
+  }, [])
+
+  function setTrades(updater) {
+    setTradesState((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater
+      clearTimeout(saveRef.current)
+      saveRef.current = setTimeout(() => persistTrades(next), 300)
+      return next
+    })
+  }
+
+  // Load from backend on mount; migrate localStorage if backend is empty
   useEffect(() => {
-    saveTrades(trades)
-  }, [trades])
+    async function init() {
+      try {
+        const res = await fetch(`${API_BASE}/api/trade-log`)
+        const data = await res.json()
+        if (Array.isArray(data) && data.length > 0) {
+          setTradesState(normaliseTrades(data))
+          setLoading(false)
+          return
+        }
+      } catch (err) {
+        console.error('[trade-log] Load failed:', err.message)
+      }
+
+      // Backend empty — check localStorage for data to migrate
+      const local = readLocalStorage()
+      if (Array.isArray(local) && local.length > 0) {
+        const migrated = normaliseTrades(local)
+        setTradesState(migrated)
+        await persistTrades(migrated)
+        window.localStorage.removeItem(STORAGE_KEY)
+        console.log(`[trade-log] Migrated ${migrated.length} trade(s) from localStorage to backend`)
+      }
+      setLoading(false)
+    }
+    init()
+  }, [persistTrades])
 
   useEffect(() => {
     if (quoteRefresh.cooldownEnd <= 0) return
@@ -387,7 +434,7 @@ export function MySetups() {
           <div>
             <h1 className="text-xl font-bold text-white">Trade Log</h1>
             <p className="text-xs text-gray-600 mt-0.5">
-              Trading journal saved locally in this browser
+              Trading journal saved on the local server
             </p>
           </div>
           <button
@@ -497,7 +544,12 @@ export function MySetups() {
             </table>
           </div>
 
-          {trades.length === 0 && (
+          {loading && (
+            <div className="px-6 py-16 text-center">
+              <p className="text-sm text-gray-500">Loading trades…</p>
+            </div>
+          )}
+          {!loading && trades.length === 0 && (
             <div className="px-6 py-16 text-center">
               <h2 className="text-base font-semibold text-gray-200">No trades logged</h2>
               <p className="text-sm text-gray-600 mt-1">Add your first trade to start the journal.</p>

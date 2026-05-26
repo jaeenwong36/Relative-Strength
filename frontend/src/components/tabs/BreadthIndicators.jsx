@@ -80,34 +80,8 @@ function fmtCooldown(secs) {
   return m > 0 ? `${m}m ${s}s` : `${s}s`
 }
 
-function nyDateKey(date = new Date()) {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/New_York',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(date)
-  const get = type => parts.find(part => part.type === type)?.value
-  return `${get('year')}-${get('month')}-${get('day')}`
-}
-
-function addDays(dateKey, days) {
-  const date = new Date(`${dateKey}T00:00:00Z`)
-  date.setUTCDate(date.getUTCDate() + days)
-  return date.toISOString().slice(0, 10)
-}
-
 function secondaryHistoryRows(history = []) {
-  const byDate = new Map(history.map(row => [row.date, row]))
-  const rows = []
-  let dateKey = nyDateKey()
-
-  for (let i = 0; i < 31; i += 1) {
-    rows.push({ date: dateKey, record: byDate.get(dateKey) ?? null })
-    dateKey = addDays(dateKey, -1)
-  }
-
-  return rows
+  return [...history].sort((a, b) => b.date.localeCompare(a.date))
 }
 
 function fmtHistoryDate(dateKey) {
@@ -409,12 +383,6 @@ function NaaimCard() {
           {new Date(stored.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
         </span>
         <button
-          onClick={() => setEditing(true)}
-          className="text-blue-700 hover:text-blue-400 transition-colors"
-        >
-          Edit
-        </button>
-        <button
           onClick={handleClear} disabled={clearing}
           className="text-red-700 hover:text-red-400 disabled:opacity-40 transition-colors"
         >
@@ -425,127 +393,188 @@ function NaaimCard() {
   )
 }
 
-// ── 3. Secondary Breadth — Finviz screener counts ────────────────────────────
+// ── 3. Stockbee Market Monitor — breadth data ────────────────────────────────
 
-// tiers: [t1,t2,t3,t4] — calibrated per column so each column's full range maps to all 5 shades
-const SEC_BADGES = [
-  { label: 'Up 20%+ Quarter',   key: 'quarterUp20',  dir: 'up',   tiers: [280, 340, 400, 460] },
-  { label: 'Down 20%+ Quarter', key: 'quarterDown20', dir: 'down', tiers: [260, 320, 375, 430] },
-  { label: 'Up 20%+ Month',     key: 'monthUp20',    dir: 'up',   tiers: [80,  130, 175, 220] },
-  { label: 'Down 20%+ Month',   key: 'monthDown20',  dir: 'down', tiers: [70,  115, 160, 210] },
-  { label: 'Up 50%+ Month',     key: 'monthUp50',    dir: 'up',   tiers: [10,  22,  38,  55]  },
-  { label: 'Down 50%+ Month',   key: 'monthDown50',  dir: 'down', tiers: [2,   5,   10,  18]  },
-  { label: 'Up 10%+ Month',     key: 'monthUp10',    dir: 'up',   tiers: [320, 420, 510, 590] },
-  { label: 'Down 10%+ Month',   key: 'monthDown10',  dir: 'down', tiers: [350, 460, 570, 660] },
+// tiers: [t1,t2,t3,t4] — calibrated from observed sheet ranges
+const PRIMARY_BADGES = [
+  { label: 'Up 4%+ Day',     key: 'up4Today',      dir: 'up',   tiers: [120, 220, 380, 520], fmt: 'int' },
+  { label: 'Down 4%+ Day',   key: 'down4Today',     dir: 'down', tiers: [80,  170, 300, 440], fmt: 'int' },
+  { label: '5D Ratio',       key: 'ratio5Day',      dir: 'ratio',                              fmt: 'ratio' },
+  { label: '10D Ratio',      key: 'ratio10Day',     dir: 'ratio',                              fmt: 'ratio' },
+  { label: 'Up 25%+ Qtr',   key: 'up25Quarter',    dir: 'up',   tiers: [900, 1200, 1500, 1800], fmt: 'int' },
+  { label: 'Down 25%+ Qtr', key: 'down25Quarter',  dir: 'down', tiers: [700,  950, 1200, 1500], fmt: 'int' },
 ]
 
-function SecondaryBreadthRow({ data, loading, error, partialFail, onRefresh, onOpenHistory, refreshing, refreshMsg, cooldownLeft }) {
+const SECONDARY_BADGES = [
+  { label: 'Up 25%+ Mo',    key: 'up25Month',      dir: 'up',   tiers: [100, 180, 290, 420], fmt: 'int' },
+  { label: 'Down 25%+ Mo',  key: 'down25Month',    dir: 'down', tiers: [50,  120, 200, 310], fmt: 'int' },
+  { label: 'Up 50%+ Mo',    key: 'up50Month',      dir: 'up',   tiers: [25,  55,  90,  130], fmt: 'int' },
+  { label: 'Down 50%+ Mo',  key: 'down50Month',    dir: 'down', tiers: [10,  25,  45,  75],  fmt: 'int' },
+  { label: 'Up 13%+ 34D',   key: 'up13In34Days',   dir: 'up',   tiers: [1000, 1400, 1900, 2400], fmt: 'int' },
+  { label: 'Down 13%+ 34D', key: 'down13In34Days', dir: 'down', tiers: [700, 1100, 1600, 2100], fmt: 'int' },
+]
+
+const INFO_BADGES = [
+  { label: 'T2108',    key: 't2108',          dir: 't2108',   fmt: 'pct' },
+  { label: 'Worden',   key: 'wordenUniverse', dir: 'neutral', fmt: 'int' },
+  { label: 'S&P 500',  key: 'spValue',        dir: 'neutral', fmt: 'price' },
+]
+
+const ALL_HISTORY_BADGES = [...PRIMARY_BADGES, ...SECONDARY_BADGES, ...INFO_BADGES]
+
+function ratioColor(v) {
+  if (v == null) return '#6b7280'
+  if (v < 0.5)   return '#dc2626'
+  if (v < 0.8)   return '#f97316'
+  if (v < 1.0)   return '#eab308'
+  if (v < 1.5)   return '#84cc16'
+  return '#22c55e'
+}
+
+function t2108Color(v) {
+  if (v == null) return '#6b7280'
+  if (v < 20)    return '#dc2626'
+  if (v < 40)    return '#f97316'
+  if (v < 60)    return '#eab308'
+  if (v < 75)    return '#84cc16'
+  return '#22c55e'
+}
+
+function stockbeeBadgeColor(v, dir, tiers) {
+  if (dir === 'ratio')   return ratioColor(v)
+  if (dir === 't2108')   return t2108Color(v)
+  if (dir === 'neutral') return '#9ca3af'
+  if (!tiers || v == null) return dir === 'up' ? '#22c55e' : '#dc2626'
+  return breadthColor(
+    dir === 'up'
+      ? (tiers[3] > 0 ? Math.min(100, (v / tiers[3]) * 100) : 0)
+      : (100 - Math.min(100, (v / tiers[3]) * 100))
+  )
+}
+
+function fmtBadgeValue(v, fmt) {
+  if (v == null) return '—'
+  if (fmt === 'ratio') return v.toFixed(2)
+  if (fmt === 'pct')   return v.toFixed(1) + '%'
+  if (fmt === 'price') return v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return v.toLocaleString()
+}
+
+function historyColorStockbee(v, dir, tiers) {
+  if (v == null) return 'text-gray-700'
+  if (dir === 'ratio') {
+    const c = ratioColor(v)
+    const map = { '#dc2626': 'bg-red-900 text-white', '#f97316': 'bg-orange-900 text-white', '#eab308': 'bg-yellow-900 text-white', '#84cc16': 'bg-lime-900 text-white', '#22c55e': 'bg-emerald-900 text-white' }
+    return map[c] ?? 'text-gray-300'
+  }
+  if (dir === 't2108') {
+    const c = t2108Color(v)
+    const map = { '#dc2626': 'bg-red-900 text-white', '#f97316': 'bg-orange-900 text-white', '#eab308': 'bg-yellow-900 text-white', '#84cc16': 'bg-lime-900 text-white', '#22c55e': 'bg-emerald-900 text-white' }
+    return map[c] ?? 'text-gray-300'
+  }
+  if (dir === 'neutral') return 'text-gray-400'
+  return historyColor(v, dir, tiers ?? [0, 0, 0, 0])
+}
+
+function BadgeGroup({ title, badges, perf }) {
+  return (
+    <div>
+      <div className="text-[9px] font-bold uppercase tracking-widest text-gray-600 mb-2">{title}</div>
+      <div className="flex flex-wrap gap-x-4 gap-y-3">
+        {badges.map(({ label, key, dir, fmt, tiers }) => {
+          const v     = perf[key]
+          const color = stockbeeBadgeColor(v, dir, tiers)
+          const isUp  = dir === 'up'
+          const isDn  = dir === 'down'
+          return (
+            <div key={key} className="flex flex-col items-center gap-1 min-w-[60px]">
+              <span className="text-[11px] text-gray-500 text-center leading-tight whitespace-nowrap">{label}</span>
+              <span
+                className={`px-2.5 py-0.5 rounded text-sm font-bold tabular-nums border text-white ${
+                  isUp ? 'bg-emerald-950 border-emerald-800/60' :
+                  isDn ? 'bg-red-950 border-red-900/60' :
+                  'bg-gray-900 border-gray-700'
+                }`}
+                style={{ borderColor: color }}
+              >
+                {isUp ? '▲ ' : isDn ? '▼ ' : ''}{fmtBadgeValue(v, fmt)}
+              </span>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function SecondaryBreadthRow({ data, loading, error, onRefresh, onOpenHistory, refreshing, refreshMsg, cooldownLeft }) {
   const btnDisabled = refreshing || cooldownLeft > 0
+  const hasData = data?.perf != null
 
   if (loading) {
     return (
-      <MetricCard
-        title="Secondary Breadth"
-        onClick={onOpenHistory}
-        subtitle="Finviz NYSE screener · manual refresh"
-      >
-        <div className="h-16 bg-gray-700 rounded animate-pulse" />
+      <MetricCard title="Stockbee Market Monitor" onClick={onOpenHistory} subtitle="stockbee.blogspot.com · click to see history">
+        <div className="h-24 bg-gray-700 rounded animate-pulse" />
       </MetricCard>
     )
   }
 
   if (error) {
     return (
-      <MetricCard
-        title="Secondary Breadth"
-        onClick={onOpenHistory}
-        subtitle="Finviz NYSE screener · manual refresh"
-      >
+      <MetricCard title="Stockbee Market Monitor" onClick={onOpenHistory} subtitle="stockbee.blogspot.com · click to see history">
         <p className="text-xs text-red-400">{error}</p>
       </MetricCard>
     )
   }
 
-  const perf      = data?.perf ?? {}
-  const updatedAt = data?.fetchedAt
-    ? new Date(data.fetchedAt).toLocaleString('en-US', {
-        timeZone:     'America/New_York',
-        month:        'short',
-        day:          'numeric',
-        hour:         '2-digit',
-        minute:       '2-digit',
-        timeZoneName: 'short',
+  const perf    = data?.perf ?? {}
+  const asOfDate = data?.date
+    ? new Date(data.date + 'T00:00:00Z').toLocaleDateString('en-US', {
+        month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
       })
     : null
 
   return (
     <MetricCard
-      title="Secondary Breadth"
+      title="Stockbee Market Monitor"
       onClick={onOpenHistory}
-      subtitle="NYSE stocks meeting performance thresholds · manual refresh"
+      subtitle={asOfDate ? `as of ${asOfDate} · stockbee.blogspot.com · click to see history` : 'stockbee.blogspot.com · click to see history'}
     >
-      <div className="flex flex-wrap gap-x-5 gap-y-3">
-        {SEC_BADGES.map(({ label, key, dir }) => {
-          const count = perf[key]
-          const isUp  = dir === 'up'
-          return (
-            <div key={key} className="flex flex-col items-center gap-1.5 min-w-[72px]">
-              <span className="text-[14px] text-gray-500 text-center leading-tight whitespace-nowrap">
-                {label}
-              </span>
-              <span className={`px-3 py-1 rounded text-base font-bold tabular-nums ${
-                isUp
-                  ? 'bg-emerald-950 border border-emerald-800/60 text-emerald-400'
-                  : 'bg-red-950 border border-red-900/60 text-red-400'
-              }`}>
-                {isUp ? '▲' : '▼'} {count ?? '—'}
-              </span>
-            </div>
-          )
-        })}
-      </div>
-      <div className="flex items-center justify-between mt-4 flex-wrap gap-2">
-        <div className="flex items-center gap-3 flex-wrap">
-          {updatedAt && (
-            <p className="text-[10px] text-gray-700">Last updated: {updatedAt}</p>
-          )}
-          {partialFail && (
-            <p className="text-[10px] text-amber-700">⚠ Some metrics unavailable — showing last known values</p>
-          )}
+      {!hasData ? (
+        <p className="text-xs text-gray-600">No data — click Refresh to load</p>
+      ) : (
+        <div className="space-y-4">
+          <BadgeGroup title="Primary Breadth" badges={PRIMARY_BADGES} perf={perf} />
+          <BadgeGroup title="Secondary Breadth" badges={SECONDARY_BADGES} perf={perf} />
+          <BadgeGroup title="Market Info" badges={INFO_BADGES} perf={perf} />
         </div>
-        <div className="flex items-center gap-2 shrink-0">
-          {refreshMsg && (
-            <span className={`text-[10px] ${
-              refreshMsg.type === 'ok'       ? 'text-emerald-400' :
-              refreshMsg.type === 'cooldown' ? 'text-amber-400'   :
-              'text-red-400'
-            }`}>
-              {refreshMsg.type === 'ok'       ? `✓ ${refreshMsg.text}` :
-               refreshMsg.type === 'cooldown' ? '⚠ Rate limited'        :
-               `⚠ ${refreshMsg.text}`}
-            </span>
-          )}
-          {cooldownLeft > 0 && (
-            <span className="text-[10px] text-gray-600">{fmtCooldown(cooldownLeft)}</span>
-          )}
-          <button
-            onClick={e => {
-              e.stopPropagation()
-              onRefresh()
-            }}
-            disabled={btnDisabled}
-            className="flex items-center gap-1 text-[10px] px-2.5 py-1 bg-gray-700 hover:bg-gray-600 disabled:opacity-40 rounded text-gray-400 border border-gray-600 transition-colors"
-          >
-            <svg
-              className={`w-2.5 h-2.5 ${refreshing ? 'animate-spin' : ''}`}
-              fill="none" stroke="currentColor" viewBox="0 0 24 24"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-                d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-            </svg>
-            Refresh
-          </button>
-        </div>
+      )}
+      <div className="flex items-center justify-end mt-4 gap-2 shrink-0">
+        {refreshMsg && (
+          <span className={`text-[10px] ${
+            refreshMsg.type === 'ok'       ? 'text-emerald-400' :
+            refreshMsg.type === 'cooldown' ? 'text-amber-400'   :
+            'text-red-400'
+          }`}>
+            {refreshMsg.type === 'ok'       ? `✓ ${refreshMsg.text}` :
+             refreshMsg.type === 'cooldown' ? '⚠ Rate limited'       :
+             `⚠ ${refreshMsg.text}`}
+          </span>
+        )}
+        {cooldownLeft > 0 && (
+          <span className="text-[10px] text-gray-600">{fmtCooldown(cooldownLeft)}</span>
+        )}
+        <button
+          onClick={e => { e.stopPropagation(); onRefresh() }}
+          disabled={btnDisabled}
+          className="flex items-center gap-1 text-[10px] px-2.5 py-1 bg-gray-700 hover:bg-gray-600 disabled:opacity-40 rounded text-gray-400 border border-gray-600 transition-colors"
+        >
+          <svg className={`w-2.5 h-2.5 ${refreshing ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+              d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+          Refresh
+        </button>
       </div>
     </MetricCard>
   )
@@ -558,51 +587,51 @@ function SecondaryBreadthHistoryModal({ history, onClose }) {
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-gray-950/75 px-4 py-6">
-      <div className="w-full max-w-6xl max-h-[90vh] overflow-hidden bg-gray-800 border border-gray-700 rounded-xl shadow-2xl">
+      <div className="w-full max-w-[95vw] max-h-[90vh] overflow-hidden bg-gray-800 border border-gray-700 rounded-xl shadow-2xl">
         <div className="sticky top-0 z-10 flex items-center justify-between bg-gray-800 border-b border-gray-700 px-5 py-4">
           <div>
-            <h2 className="text-lg font-semibold text-white">Secondary Breadth History</h2>
-            <p className="text-xs text-gray-600 mt-0.5">Last 31 NY market dates. Blank cells mean no cached refresh for that date.</p>
+            <h2 className="text-lg font-semibold text-white">Stockbee Market Monitor — History</h2>
+            <p className="text-xs text-gray-600 mt-0.5">{rows.length} trading days · source: stockbee.blogspot.com/p/mm.html</p>
           </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-gray-500 hover:text-gray-200 hover:bg-gray-700 transition-colors"
-            aria-label="Close"
-          >
+          <button onClick={onClose} className="p-1.5 rounded-lg text-gray-500 hover:text-gray-200 hover:bg-gray-700 transition-colors" aria-label="Close">
             <CloseIcon />
           </button>
         </div>
 
         <div className="max-h-[calc(90vh-76px)] overflow-auto">
-          <table className="w-full min-w-[920px] border-collapse text-sm">
+          <table className="w-full border-collapse text-xs">
             <thead className="sticky top-0 z-10">
               <tr className="bg-gray-950 text-gray-300">
-                <th className="px-3 py-2 text-left font-semibold border border-gray-700">Date</th>
-                {SEC_BADGES.map(({ label, key, dir }) => (
-                  <th
-                    key={key}
-                    className={`px-3 py-2 text-center font-semibold border border-gray-700 ${dir === 'up' ? 'bg-emerald-700 text-gray-950' : 'bg-red-800 text-gray-100'}`}
-                  >
+                <th className="px-3 py-2 text-left font-semibold border border-gray-700 whitespace-nowrap">Date</th>
+                {PRIMARY_BADGES.map(({ label, key, dir }) => (
+                  <th key={key} className={`px-2 py-2 text-center font-semibold border border-gray-700 whitespace-nowrap ${dir === 'up' ? 'bg-emerald-950 text-emerald-300' : dir === 'down' ? 'bg-red-950 text-red-300' : 'bg-blue-950 text-blue-300'}`}>
+                    {label}
+                  </th>
+                ))}
+                {SECONDARY_BADGES.map(({ label, key, dir }) => (
+                  <th key={key} className={`px-2 py-2 text-center font-semibold border border-gray-700 whitespace-nowrap ${dir === 'up' ? 'bg-emerald-950/70 text-emerald-400' : 'bg-red-950/70 text-red-400'}`}>
+                    {label}
+                  </th>
+                ))}
+                {INFO_BADGES.map(({ label, key }) => (
+                  <th key={key} className="px-2 py-2 text-center font-semibold border border-gray-700 whitespace-nowrap bg-gray-900 text-gray-400">
                     {label}
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {rows.map(({ date, record }) => (
+              {rows.map(({ date, perf }) => (
                 <tr key={date} className="odd:bg-gray-900/80 even:bg-gray-900/45">
-                  <td className="px-3 py-2 font-semibold text-gray-200 border border-gray-800 whitespace-nowrap">
+                  <td className="px-3 py-1.5 font-semibold text-gray-200 border border-gray-800 whitespace-nowrap">
                     {fmtHistoryDate(date)}
                   </td>
-                  {SEC_BADGES.map(({ key, dir, tiers }) => {
-                    const value = record?.perf?.[key]
-                    const colorClass = historyColor(value, dir, tiers)
+                  {ALL_HISTORY_BADGES.map(({ key, dir, tiers, fmt }) => {
+                    const v          = perf?.[key]
+                    const colorClass = historyColorStockbee(v, dir, tiers)
                     return (
-                      <td
-                        key={key}
-                        className={`px-3 py-2 text-center font-mono tabular-nums border border-gray-800 ${colorClass}`}
-                      >
-                        {value ?? ''}
+                      <td key={key} className={`px-2 py-1.5 text-center font-mono tabular-nums border border-gray-800 ${colorClass}`}>
+                        {v != null ? fmtBadgeValue(v, fmt) : ''}
                       </td>
                     )
                   })}
@@ -1106,7 +1135,7 @@ export function BreadthIndicators() {
           timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
         })
         setSecRefreshMsg({ type: 'ok', text: `Updated ${time}` })
-        setSecCooldownEnd(Date.now() + 10 * 60 * 1000)
+        setSecCooldownEnd(Date.now() + 60 * 1000)
       }
     } catch (err) {
       setSecRefreshMsg({ type: 'error', text: err.message })
