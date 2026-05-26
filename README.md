@@ -70,7 +70,7 @@ Expected first-run behavior:
 - `Breadth Indicators` fetches Fear & Greed automatically. NAAIM must be fetched from the website and manually entered in backend/scripts/fetch_breadth_data.py at line 53 on a weekly basis. Manual fields like S&P 500 breadth and advancing declining data start empty and are manually inputted daily and cached. Secondary Breadth indicators are retrieved on a daily basis via a refresh button.
 - `Sector Strength` starts empty if `backend/cache/sector_rs.json` does not exist. Press `Refresh` once.
 - `Theme Tracker` starts empty if `backend/cache/theme_tracker.json` does not exist. Press `Refresh` once.
-- `Trade Log` starts empty because trades are saved in your browser local storage. Add your first trade manually.
+- `Trade Log` loads from `backend/cache/trade_log.json`. It starts empty on a fresh install. Add your first trade manually.
 
 Manual refreshes for heavier datasets are rate-limited, usually to one refresh every 10 minutes. If you press `Refresh` too soon, the app shows a cooldown timer, else there is a standard cooldown of 5 minutes. The total time needed to get everything running daily should take about 15 minutes.
 
@@ -131,7 +131,7 @@ Manual advance/decline values are stored by the backend for the current session/
 
 ### Trade Log
 
-A local trading journal saved in your browser. It does not require an account or database.
+A local trading journal saved to `backend/cache/trade_log.json`. It does not require an account or database.
 
 Use `Add Trade` to enter:
 
@@ -155,6 +155,34 @@ The trade table calculates:
 
 Use the Trade Log `Refresh` button to update current prices for the symbols in your log.
 
+#### Global Stats
+
+Eight stat cards sit above the monthly accordions and cover all trades across all time:
+
+- `Open Trades` / `Closed Trades`: live position counts.
+- `Open Position Value`: sum of open position market values.
+- `Win Rate`: winners as a percentage of all trades (open and closed).
+- `Avg Holding Period`: average days held for winners and losers separately.
+- `Avg Gain / Loss`: average realized or unrealized P/L for winners and losers.
+- `Profit Factor`: gross profit divided by gross loss. Above 1.0 is profitable. Shows ∞ if there are no losing trades.
+- `Expectancy`: average dollar return per trade. Calculated as `(win rate × avg win) − (loss rate × avg loss)`.
+
+#### Monthly Journaling
+
+Trades are grouped into monthly accordion boxes below the global stats. Click a box to expand it.
+
+- All trades entered in April 2026 or May 2026 are combined into a single **APRIL / MAY 2026** group.
+- From June 2026 onward each calendar month gets its own box, created automatically when the first trade for that month is added.
+- Open positions from a prior period are shown inside the next month's accordion with a **↗ Rolled** badge so you can track them without losing sight of where they were entered. Rolled-in trades do not affect the destination month's stats.
+
+Each expanded accordion shows a stats row for that period:
+
+- `Total Trades`: number of trades entered in that month.
+- `Open Trades`: open positions currently displayed in the accordion (including rolled-in).
+- `Closed Trades`: trades that closed during that month (close-date basis).
+- `Monthly Net P/L`: sum of realized P/L for trades that closed in that month.
+- `Win Rate` / `Avg Gain` / `Avg Loss` / `Biggest Win` / `Biggest Loss`: calculated from trades that closed in that month only. Realized P/L only — open positions do not affect monthly stats.
+
 ## Cache And Storage
 
 Backend cache files are written to:
@@ -165,13 +193,13 @@ backend/cache/
 
 These files let the app load heavier datasets quickly after the first refresh. If the folder is empty, the relevant tabs will show no cached data until you press `Refresh`.
 
-Trade Log data is stored in the browser's local storage under:
+Trade Log data is stored in:
 
 ```text
-market-dashboard.trade-log.v1
+backend/cache/trade_log.json
 ```
 
-Clearing browser site data will remove the trade log.
+If the backend file is empty on first load, the app checks browser localStorage under `market-dashboard.trade-log.v1` and migrates any existing data across automatically. After migration, localStorage is no longer used.
 
 ## Common Commands
 

@@ -120,6 +120,79 @@ function summarizeTrade(trade) {
   }
 }
 
+// ── Period helpers ────────────────────────────────────────────────────────────
+
+const MONTH_NAMES = [
+  'JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE',
+  'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER',
+]
+
+function periodKeyFromDate(dateStr) {
+  if (!dateStr) return 'unknown'
+  const [year, month] = dateStr.split('-').map(Number)
+  // April 2026 (month=4) and May 2026 (month=5) are combined into one historical group
+  if (year === 2026 && (month === 4 || month === 5)) return '2026-04/05'
+  return `${year}-${String(month).padStart(2, '0')}`
+}
+
+function getPrimaryPeriodKey(trade) {
+  const firstAdd = trade.actions.find(a => a.type === 'add')
+  const dateStr = firstAdd?.date || trade.createdAt?.slice(0, 10)
+  return periodKeyFromDate(dateStr)
+}
+
+function getPeriodLabel(key) {
+  if (key === '2026-04/05') return 'APRIL / MAY 2026'
+  if (key === 'unknown') return 'Unknown Period'
+  const [year, month] = key.split('-').map(Number)
+  return `${MONTH_NAMES[month - 1]} ${year}`
+}
+
+function getPeriodEndDate(key) {
+  if (key === '2026-04/05') return new Date(2026, 4, 31) // May 31 2026
+  const [year, month] = key.split('-').map(Number)
+  return new Date(year, month, 0) // last day of YYYY-MM
+}
+
+function getNextPeriodKey(key) {
+  if (key === '2026-04/05') return '2026-06'
+  const [year, month] = key.split('-').map(Number)
+  if (month === 12) return `${year + 1}-01`
+  return `${year}-${String(month + 1).padStart(2, '0')}`
+}
+
+// Returns the period key when the trade was closed, or null if still open.
+function getClosePeriodKey(trade) {
+  if (summarizeTrade(trade).status !== 'Closed') return null
+  const lastDated = [...trade.actions].reverse().find(a => a.date)
+  return lastDated?.date ? periodKeyFromDate(lastDated.date) : null
+}
+
+// Month-specific stats (Option C): based on trades that CLOSED during this period.
+// Only realized P/L counts — open positions do not affect stats until they close.
+function computePeriodStats(periodKey, periodTrades, rolledInTrades, allTrades) {
+  const closedInPeriod = allTrades.filter(t => getClosePeriodKey(t) === periodKey)
+  const plValues = closedInPeriod.map(t => {
+    const s = summarizeTrade(t)
+    return s.actualRealized !== null ? s.actualRealized : s.calculatedRealized
+  })
+
+  const winners = plValues.filter(pl => pl > 0)
+  const losers  = plValues.filter(pl => pl <= 0)
+  const totalPl     = plValues.reduce((sum, pl) => sum + pl, 0)
+  const winRate     = plValues.length > 0 ? (winners.length / plValues.length) * 100 : null
+  const avgGain     = winners.length > 0 ? winners.reduce((a, b) => a + b, 0) / winners.length : null
+  const avgLoss     = losers.length  > 0 ? losers.reduce((a,  b) => a + b, 0) / losers.length  : null
+  const biggestWin  = winners.length > 0 ? Math.max(...winners) : null
+  const biggestLoss = losers.length  > 0 ? Math.min(...losers)  : null
+
+  const allDisplayed = [...periodTrades, ...rolledInTrades]
+  const openCount = allDisplayed.filter(t => summarizeTrade(t).status === 'Open').length
+  return { totalPl, winRate, avgGain, avgLoss, biggestWin, biggestLoss, openCount, closedCount: closedInPeriod.length, totalTrades: periodTrades.length }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+
 export function MySetups() {
   const [trades, setTradesState] = useState([])
   const [loading, setLoading] = useState(true)
@@ -133,6 +206,7 @@ export function MySetups() {
     cooldownEnd: 0,
     cooldownLeft: 0,
   })
+  const [expandedPeriods, setExpandedPeriods] = useState(new Set())
 
   const saveRef = useRef(null)
 
@@ -172,7 +246,6 @@ export function MySetups() {
         console.error('[trade-log] Load failed:', err.message)
       }
 
-      // Backend empty — check localStorage for data to migrate
       const local = readLocalStorage()
       if (Array.isArray(local) && local.length > 0) {
         const migrated = normaliseTrades(local)
@@ -212,10 +285,10 @@ export function MySetups() {
     return trades.reduce(
       (acc, trade) => {
         const summary = summarizeTrade(trade)
-        acc.openCost += summary.openCost
+        acc.openCost  += summary.openCost
         acc.openValue += summary.positionValue ?? 0
-        acc.realized += summary.calculatedRealized
-        acc.openCount += summary.status === 'Open' ? 1 : 0
+        acc.realized  += summary.calculatedRealized
+        acc.openCount   += summary.status === 'Open'   ? 1 : 0
         acc.closedCount += summary.status === 'Closed' ? 1 : 0
         return acc
       },
@@ -227,7 +300,7 @@ export function MySetups() {
     const today = new Date()
     today.setHours(0, 0, 0, 0)
 
-    const plValues = []
+    const plValues   = []
     const holdWinners = []
     const holdLosers  = []
 
@@ -262,14 +335,50 @@ export function MySetups() {
     const wins   = plValues.filter((p) => p > 0)
     const losses = plValues.filter((p) => p <= 0)
     const avgArr = arr => arr.length > 0 ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : null
+    const grossProfit = wins.reduce((a, b) => a + b, 0)
+    const grossLoss   = Math.abs(losses.reduce((a, b) => a + b, 0))
+    const avgWin  = wins.length   > 0 ? grossProfit / wins.length   : 0
+    const avgLoss = losses.length > 0 ? grossLoss   / losses.length : 0
+    const winRate = wins.length / plValues.length
     return {
-      winRate:        Math.round((wins.length / plValues.length) * 100),
-      avgGain:        wins.length   > 0 ? wins.reduce((a, b) => a + b, 0)   / wins.length   : null,
+      winRate:        Math.round(winRate * 100),
+      avgGain:        wins.length   > 0 ? grossProfit / wins.length   : null,
       avgLoss:        losses.length > 0 ? losses.reduce((a, b) => a + b, 0) / losses.length : null,
       avgHoldWinners: avgArr(holdWinners),
       avgHoldLosers:  avgArr(holdLosers),
+      profitFactor:   grossLoss > 0 ? grossProfit / grossLoss : (grossProfit > 0 ? Infinity : null),
+      expectancy:     (winRate * avgWin) - ((1 - winRate) * avgLoss),
     }
   }, [trades])
+
+  const periodGroups = useMemo(() => {
+    const today = new Date()
+    const map = {}
+
+    for (const trade of trades) {
+      const key = getPrimaryPeriodKey(trade)
+      if (!map[key]) map[key] = { key, label: getPeriodLabel(key), trades: [], rolledIn: [] }
+      map[key].trades.push(trade)
+
+      // Rollover: open trades whose period has ended appear in the next period too
+      const summary = summarizeTrade(trade)
+      if (summary.status === 'Open' && today > getPeriodEndDate(key)) {
+        const nextKey = getNextPeriodKey(key)
+        if (!map[nextKey]) map[nextKey] = { key: nextKey, label: getPeriodLabel(nextKey), trades: [], rolledIn: [] }
+        map[nextKey].rolledIn.push(trade)
+      }
+    }
+
+    return Object.values(map).sort((a, b) => a.key.localeCompare(b.key))
+  }, [trades])
+
+  const togglePeriod = useCallback((key) => {
+    setExpandedPeriods(prev => {
+      const next = new Set(prev)
+      next.has(key) ? next.delete(key) : next.add(key)
+      return next
+    })
+  }, [])
 
   function updateNewTrade(field, value) {
     setNewTrade((prev) => ({ ...prev, [field]: value }))
@@ -278,8 +387,8 @@ export function MySetups() {
   function addTrade(event) {
     event.preventDefault()
     const entryPrice = toNumber(newTrade.entryPrice)
-    const shares = toNumber(newTrade.shares)
-    const stopLoss = toNumber(newTrade.stopLoss)
+    const shares     = toNumber(newTrade.shares)
+    const stopLoss   = toNumber(newTrade.stopLoss)
 
     if (!newTrade.entryDate || entryPrice <= 0 || shares <= 0 || stopLoss < 0) return
 
@@ -430,6 +539,7 @@ export function MySetups() {
   return (
     <>
       <div className="space-y-5">
+        {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-bold text-white">Trade Log</h1>
@@ -445,15 +555,17 @@ export function MySetups() {
             Add Trade
           </button>
         </div>
+
+        {/* Quote refresh controls */}
         <div className="flex items-center justify-end gap-2">
           {quoteRefresh.message && (
             <span className={`text-xs ${
-              quoteRefresh.message.type === 'ok' ? 'text-emerald-400' :
-              quoteRefresh.message.type === 'cooldown' ? 'text-amber-400' :
+              quoteRefresh.message.type === 'ok'       ? 'text-emerald-400' :
+              quoteRefresh.message.type === 'cooldown' ? 'text-amber-400'   :
               'text-red-400'
             }`}>
-              {quoteRefresh.message.type === 'ok' ? `✓ ${quoteRefresh.message.text}` :
-               quoteRefresh.message.type === 'cooldown' ? '⚠ Rate limited' :
+              {quoteRefresh.message.type === 'ok'       ? `✓ ${quoteRefresh.message.text}` :
+               quoteRefresh.message.type === 'cooldown' ? '⚠ Rate limited'                 :
                `⚠ ${quoteRefresh.message.text}`}
             </span>
           )}
@@ -470,92 +582,132 @@ export function MySetups() {
           </button>
         </div>
 
+        {/* Global stats — all-time totals */}
         <div className="grid sm:grid-cols-4 gap-3">
-          <Stat label="Open Trades" value={totals.openCount} />
-          <Stat label="Closed Trades" value={totals.closedCount} />
+          <Stat label="Open Trades"         value={totals.openCount} />
+          <Stat label="Closed Trades"       value={totals.closedCount} />
           <Stat label="Open Position Value" value={fmtCurrency(totals.openValue)} />
           <WinStat stats={winStats} />
         </div>
 
         <div className="grid sm:grid-cols-4 gap-3">
-          <HoldingStat stats={winStats} />
+          <HoldingStat     stats={winStats} />
           <AvgGainLossStat stats={winStats} />
-          <ComingSoonStat label="Profit Factor" />
-          <ComingSoonStat label="Expectancy" />
+          <ProfitFactorStat stats={winStats} />
+          <ExpectancyStat  stats={winStats} />
         </div>
 
-        <div className="bg-gray-800 rounded-xl border border-gray-700 overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-gray-900/60 text-xs uppercase tracking-wide text-gray-500">
-                <tr>
-                  <th className="text-left font-semibold px-4 py-3 whitespace-nowrap">Trade</th>
-                  <th className="text-left font-semibold px-4 py-3 whitespace-nowrap">Entry Date</th>
-                  <th className="text-right font-semibold px-4 py-3 whitespace-nowrap">Entry Price</th>
-                  <th className="text-right font-semibold px-4 py-3 whitespace-nowrap">Current Price</th>
-                  <th className="text-right font-semibold px-4 py-3 whitespace-nowrap">Open Position</th>
-                  <th className="text-right font-semibold px-4 py-3 whitespace-nowrap">Stoploss</th>
-                  <th className="text-right font-semibold px-4 py-3 whitespace-nowrap">Dollar Cost</th>
-                  <th className="text-right font-semibold px-4 py-3 whitespace-nowrap">Position Value</th>
-                  <th className="text-right font-semibold px-4 py-3 whitespace-nowrap">Max Loss</th>
-                  <th className="text-right font-semibold px-4 py-3 whitespace-nowrap">Realised P/L</th>
-                  <th className="text-right font-semibold px-4 py-3 whitespace-nowrap">Actual P/L</th>
-                  <th className="text-left font-semibold px-4 py-3 whitespace-nowrap">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-700">
-                {trades.map((trade) => {
-                  const firstAction = trade.actions[0] ?? { date: '', price: 0 }
-                  const summary = summarizeTrade(trade)
-                  return (
-                    <tr
-                      key={trade.id}
-                      onClick={() => setActiveTradeId(trade.id)}
-                      className="cursor-pointer hover:bg-gray-700/45 transition-colors"
-                    >
-                      <td className="px-4 py-3 font-semibold text-gray-100">{trade.symbol}</td>
-                      <td className="px-4 py-3 text-gray-400 whitespace-nowrap">{firstAction.date}</td>
-                      <td className="px-4 py-3 text-right font-mono text-gray-300">{fmtCurrency(toNumber(firstAction.price))}</td>
-                      <td className="px-4 py-3 text-right font-mono text-gray-300">
-                        {hasNumber(trade.currentPrice) ? fmtCurrency(toNumber(trade.currentPrice)) : '-'}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono text-gray-300">{fmtNumber(summary.openShares)}</td>
-                      <td className="px-4 py-3 text-right font-mono text-gray-300">{fmtCurrency(toNumber(trade.stopLoss))}</td>
-                      <td className="px-4 py-3 text-right font-mono text-gray-100">{fmtCurrency(summary.openCost)}</td>
-                      <td className="px-4 py-3 text-right font-mono text-gray-100">
-                        {summary.positionValue !== null ? fmtCurrency(summary.positionValue) : '-'}
-                      </td>
-                      <td className={`px-4 py-3 text-right font-mono ${summary.maxLoss >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-                        {fmtCurrency(summary.maxLoss)}
-                      </td>
-                      <td className={`px-4 py-3 text-right font-mono ${summary.calculatedRealized >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-                        {fmtCurrency(summary.calculatedRealized)}
-                      </td>
-                      <td className={`px-4 py-3 text-right font-mono ${summary.actualRealized === null ? 'text-gray-500' : summary.actualRealized >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-                        {summary.actualRealized === null ? '-' : fmtCurrency(summary.actualRealized)}
-                      </td>
-                      <td className="px-4 py-3">
-                        <StatusBadge status={summary.status} />
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
+        {/* Monthly period accordions */}
+        {loading ? (
+          <div className="px-6 py-16 text-center">
+            <p className="text-sm text-gray-500">Loading trades…</p>
           </div>
+        ) : trades.length === 0 ? (
+          <div className="bg-gray-800 rounded-xl border border-gray-700 px-6 py-16 text-center">
+            <h2 className="text-base font-semibold text-gray-200">No trades logged</h2>
+            <p className="text-sm text-gray-600 mt-1">Add your first trade to start the journal.</p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {periodGroups.map(group => {
+              const isOpen = expandedPeriods.has(group.key)
+              const stats  = computePeriodStats(group.key, group.trades, group.rolledIn, trades)
+              const displayTrades = [
+                ...group.trades.map(t => ({ ...t, _rolledIn: false })),
+                ...group.rolledIn.map(t => ({ ...t, _rolledIn: true })),
+              ]
+              return (
+                <div key={group.key} className="border border-cyan-500/60 rounded-xl overflow-hidden">
+                  {/* Clickable header */}
+                  <button
+                    onClick={() => togglePeriod(group.key)}
+                    className="w-full flex items-center justify-between px-6 py-4 bg-[#071626] hover:bg-[#0c1f36] text-cyan-400 font-semibold text-base tracking-wide transition-colors"
+                  >
+                    <span>{group.label}</span>
+                    <ChevronIcon isOpen={isOpen} />
+                  </button>
 
-          {loading && (
-            <div className="px-6 py-16 text-center">
-              <p className="text-sm text-gray-500">Loading trades…</p>
-            </div>
-          )}
-          {!loading && trades.length === 0 && (
-            <div className="px-6 py-16 text-center">
-              <h2 className="text-base font-semibold text-gray-200">No trades logged</h2>
-              <p className="text-sm text-gray-600 mt-1">Add your first trade to start the journal.</p>
-            </div>
-          )}
-        </div>
+                  {/* Expanded content */}
+                  {isOpen && (
+                    <div className="border-t border-cyan-500/30 bg-gray-900/30">
+                      {/* Period-specific stats */}
+                      <div className="p-4 border-b border-gray-700/50">
+                        <PeriodStatsRow stats={stats} />
+                      </div>
+
+                      {/* Trades table */}
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-sm">
+                          <thead className="bg-gray-900/60 text-xs uppercase tracking-wide text-gray-500">
+                            <tr>
+                              <th className="text-left font-semibold px-4 py-3 whitespace-nowrap">Trade</th>
+                              <th className="text-left font-semibold px-4 py-3 whitespace-nowrap">Entry Date</th>
+                              <th className="text-right font-semibold px-4 py-3 whitespace-nowrap">Entry Price</th>
+                              <th className="text-right font-semibold px-4 py-3 whitespace-nowrap">Current Price</th>
+                              <th className="text-right font-semibold px-4 py-3 whitespace-nowrap">Open Position</th>
+                              <th className="text-right font-semibold px-4 py-3 whitespace-nowrap">Stoploss</th>
+                              <th className="text-right font-semibold px-4 py-3 whitespace-nowrap">Dollar Cost</th>
+                              <th className="text-right font-semibold px-4 py-3 whitespace-nowrap">Position Value</th>
+                              <th className="text-right font-semibold px-4 py-3 whitespace-nowrap">Max Loss</th>
+                              <th className="text-right font-semibold px-4 py-3 whitespace-nowrap">Realised P/L</th>
+                              <th className="text-right font-semibold px-4 py-3 whitespace-nowrap">Actual P/L</th>
+                              <th className="text-left font-semibold px-4 py-3 whitespace-nowrap">Status</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-gray-700/70">
+                            {displayTrades.map((trade) => {
+                              const firstAction = trade.actions[0] ?? { date: '', price: 0 }
+                              const summary     = summarizeTrade(trade)
+                              return (
+                                <tr
+                                  key={`${trade.id}${trade._rolledIn ? '-rolled' : ''}`}
+                                  onClick={() => setActiveTradeId(trade.id)}
+                                  className="cursor-pointer hover:bg-gray-700/40 transition-colors"
+                                >
+                                  <td className="px-4 py-3 font-semibold text-gray-100 whitespace-nowrap">
+                                    {trade.symbol}
+                                    {trade._rolledIn && (
+                                      <span className="ml-2 text-[10px] font-normal text-cyan-400 border border-cyan-800 rounded px-1 py-0.5 align-middle">
+                                        ↗ Rolled
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="px-4 py-3 text-gray-400 whitespace-nowrap">{firstAction.date}</td>
+                                  <td className="px-4 py-3 text-right font-mono text-gray-300">{fmtCurrency(toNumber(firstAction.price))}</td>
+                                  <td className="px-4 py-3 text-right font-mono text-gray-300">
+                                    {hasNumber(trade.currentPrice) ? fmtCurrency(toNumber(trade.currentPrice)) : '-'}
+                                  </td>
+                                  <td className="px-4 py-3 text-right font-mono text-gray-300">{fmtNumber(summary.openShares)}</td>
+                                  <td className="px-4 py-3 text-right font-mono text-gray-300">{fmtCurrency(toNumber(trade.stopLoss))}</td>
+                                  <td className="px-4 py-3 text-right font-mono text-gray-100">{fmtCurrency(summary.openCost)}</td>
+                                  <td className="px-4 py-3 text-right font-mono text-gray-100">
+                                    {summary.positionValue !== null ? fmtCurrency(summary.positionValue) : '-'}
+                                  </td>
+                                  <td className={`px-4 py-3 text-right font-mono ${summary.maxLoss >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                                    {fmtCurrency(summary.maxLoss)}
+                                  </td>
+                                  <td className={`px-4 py-3 text-right font-mono ${summary.calculatedRealized >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                                    {fmtCurrency(summary.calculatedRealized)}
+                                  </td>
+                                  <td className={`px-4 py-3 text-right font-mono ${summary.actualRealized === null ? 'text-gray-500' : summary.actualRealized >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                                    {summary.actualRealized === null ? '-' : fmtCurrency(summary.actualRealized)}
+                                  </td>
+                                  <td className="px-4 py-3">
+                                    <StatusBadge status={summary.status} />
+                                  </td>
+                                </tr>
+                              )
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        )}
       </div>
 
       {showNewTrade && (
@@ -611,11 +763,11 @@ function TradeModal({ trade, actionForm, onActionChange, onActionSubmit, onClose
     <Modal title={`${trade.symbol} Trade`} onClose={onClose}>
       <div className="space-y-5">
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-          <Stat label="Status" value={summary.status} />
+          <Stat label="Status"         value={summary.status} />
           <Stat label="Open Positions" value={fmtNumber(summary.openShares)} />
-          <Stat label="Open Cost" value={fmtCurrency(summary.openCost)} />
+          <Stat label="Open Cost"      value={fmtCurrency(summary.openCost)} />
           <Stat label="Position Value" value={summary.positionValue !== null ? fmtCurrency(summary.positionValue) : '-'} />
-          <Stat label="Realised P/L" value={fmtCurrency(summary.calculatedRealized)} tone={summary.calculatedRealized >= 0 ? 'green' : 'red'} />
+          <Stat label="Realised P/L"   value={fmtCurrency(summary.calculatedRealized)} tone={summary.calculatedRealized >= 0 ? 'green' : 'red'} />
           <Stat
             label="Actual Realised"
             value={summary.actualRealized === null ? '-' : fmtCurrency(summary.actualRealized)}
@@ -740,6 +892,45 @@ function TradeModal({ trade, actionForm, onActionChange, onActionSubmit, onClose
   )
 }
 
+function PeriodStatsRow({ stats }) {
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-3">
+      <Stat label="Total Trades"   value={stats.totalTrades} />
+      <Stat label="Open Trades"    value={stats.openCount} />
+      <Stat label="Closed Trades"  value={stats.closedCount} />
+      <Stat
+        label="Monthly Net P/L"
+        value={stats.closedCount > 0 ? fmtCurrency(stats.totalPl) : '—'}
+        tone={stats.closedCount > 0 ? (stats.totalPl >= 0 ? 'green' : 'red') : undefined}
+      />
+      <Stat
+        label="Win Rate"
+        value={stats.winRate !== null ? `${Math.round(stats.winRate)}%` : '—'}
+      />
+      <Stat
+        label="Avg Gain"
+        value={stats.avgGain !== null ? fmtCurrency(stats.avgGain) : '—'}
+        tone={stats.avgGain !== null ? 'green' : undefined}
+      />
+      <Stat
+        label="Avg Loss"
+        value={stats.avgLoss !== null ? fmtCurrency(stats.avgLoss) : '—'}
+        tone={stats.avgLoss !== null ? 'red' : undefined}
+      />
+      <Stat
+        label="Biggest Win"
+        value={stats.biggestWin !== null ? fmtCurrency(stats.biggestWin) : '—'}
+        tone={stats.biggestWin !== null ? 'green' : undefined}
+      />
+      <Stat
+        label="Biggest Loss"
+        value={stats.biggestLoss !== null ? fmtCurrency(stats.biggestLoss) : '—'}
+        tone={stats.biggestLoss !== null ? 'red' : undefined}
+      />
+    </div>
+  )
+}
+
 function Modal({ title, children, onClose }) {
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-gray-950/75 px-4 py-6">
@@ -820,6 +1011,32 @@ function AvgGainLossStat({ stats }) {
   )
 }
 
+function ProfitFactorStat({ stats }) {
+  const value = stats === null || stats.profitFactor === null
+    ? '—'
+    : stats.profitFactor === Infinity
+      ? '∞'
+      : stats.profitFactor.toFixed(2)
+  const tone = stats?.profitFactor > 1 ? 'text-emerald-400' : stats?.profitFactor !== null ? 'text-red-400' : 'text-gray-100'
+  return (
+    <div className="bg-gray-800 rounded-lg border border-gray-700 px-4 py-3">
+      <div className="text-[10px] uppercase tracking-wide text-gray-600 mb-1">Profit Factor</div>
+      <div className={`text-lg font-bold tabular-nums mt-1 ${tone}`}>{value}</div>
+    </div>
+  )
+}
+
+function ExpectancyStat({ stats }) {
+  const value = stats === null || stats.expectancy === null ? '—' : fmtCurrency(stats.expectancy)
+  const tone = stats?.expectancy > 0 ? 'text-emerald-400' : stats?.expectancy < 0 ? 'text-red-400' : 'text-gray-100'
+  return (
+    <div className="bg-gray-800 rounded-lg border border-gray-700 px-4 py-3">
+      <div className="text-[10px] uppercase tracking-wide text-gray-600 mb-1">Expectancy</div>
+      <div className={`text-lg font-bold tabular-nums mt-1 ${tone}`}>{value}</div>
+    </div>
+  )
+}
+
 function ComingSoonStat({ label }) {
   return (
     <div className="bg-gray-800 rounded-lg border border-gray-700 px-4 py-3 flex flex-col">
@@ -842,6 +1059,19 @@ function StatusBadge({ status }) {
     }`}>
       {status}
     </span>
+  )
+}
+
+function ChevronIcon({ isOpen }) {
+  return (
+    <svg
+      className={`w-4 h-4 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
+      fill="none"
+      stroke="currentColor"
+      viewBox="0 0 24 24"
+    >
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+    </svg>
   )
 }
 
