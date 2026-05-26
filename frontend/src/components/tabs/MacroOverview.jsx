@@ -40,20 +40,21 @@ function SkeletonCard() {
 
 const SECTIONS = [
   { label: 'US Indices',          key: 'US_INDICES',    cols: 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6' },
-  { label: 'International',       key: 'INTERNATIONAL', cols: 'grid-cols-2 lg:grid-cols-4'               },
-  { label: 'Commodities',         key: 'COMMODITIES',   cols: 'grid-cols-2 lg:grid-cols-4'               },
-  { label: 'Crypto',              key: 'CRYPTO',        cols: 'grid-cols-1 sm:grid-cols-3'               },
-  { label: 'Volatility & Dollar', key: 'VOL_DOLLAR',    cols: 'grid-cols-2'                              },
-  { label: 'Rates',               key: 'RATES',         cols: 'grid-cols-2 sm:grid-cols-4'               },
+  { label: 'International',       key: 'INTERNATIONAL', cols: 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6' },
+  { label: 'Commodities',         key: 'COMMODITIES',   cols: 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6' },
+  { label: 'Crypto',              key: 'CRYPTO',        cols: 'grid-cols-1 sm:grid-cols-3'                },
+  { label: 'Volatility & Dollar', key: 'VOL_DOLLAR',    cols: 'grid-cols-2'                               },
+  { label: 'Rates',               key: 'RATES',         cols: 'grid-cols-1 sm:grid-cols-3'                },
+  { label: 'Bonds',               key: 'BONDS',         cols: 'grid-cols-2'                               },
 ]
 
 export function MacroOverview() {
   const {
     quotes, sparklines, loading, error, refresh, lastUpdated,
-    US_INDICES, INTERNATIONAL, COMMODITIES, CRYPTO, VOL_DOLLAR, RATES,
+    US_INDICES, INTERNATIONAL, COMMODITIES, CRYPTO, VOL_DOLLAR, RATES, BONDS,
   } = useMarketData()
 
-  const groupMap = { US_INDICES, INTERNATIONAL, COMMODITIES, CRYPTO, VOL_DOLLAR, RATES }
+  const groupMap = { US_INDICES, INTERNATIONAL, COMMODITIES, CRYPTO, VOL_DOLLAR, RATES, BONDS }
   const [activeSymbol, setActiveSymbol] = useState(null)
 
   return (

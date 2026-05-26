@@ -5,11 +5,11 @@
  * % change (green/red), and a 5-day hourly sparkline area chart.
  * Clicking the card opens ChartModal (handled by the parent via onClick prop).
  */
-import { ResponsiveContainer, AreaChart, Area, YAxis } from 'recharts'
+const YIELD_SYMBOLS = new Set(['^TNX', '^IRX', '^TYX'])
 
 function formatPrice(symbol, price) {
   if (price == null) return '—'
-  if (symbol === '^TNX')    return `${price.toFixed(3)}%`
+  if (YIELD_SYMBOLS.has(symbol)) return `${price.toFixed(3)}%`
   if (symbol === '^VIX')    return price.toFixed(2)
   if (symbol === 'DXY')     return price.toFixed(3)
   if (symbol === '^HSI')    return price.toLocaleString('en-US', { maximumFractionDigits: 0 })
@@ -19,19 +19,46 @@ function formatPrice(symbol, price) {
   return `$${price.toFixed(2)}`
 }
 
+function Sparkline({ data, color, symbol }) {
+  if (!data || data.length < 2) return null
+  const min = Math.min(...data)
+  const max = Math.max(...data)
+  const range = max - min || 1
+  const W = 200
+  const H = 56
+  const pad = 2
+  const pts = data.map((v, i) => {
+    const x = (i / (data.length - 1)) * W
+    const y = H - pad - ((v - min) / range) * (H - pad * 2)
+    return [x, y]
+  })
+  const linePts = pts.map(([x, y]) => `${x},${y}`).join(' ')
+  const areaPts = `0,${H} ${linePts} ${W},${H}`
+  const gradId  = `spk_${symbol.replace(/[^a-zA-Z0-9]/g, '_')}`
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-14 mt-3" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%"   stopColor={color} stopOpacity="0.35" />
+          <stop offset="100%" stopColor={color} stopOpacity="0"    />
+        </linearGradient>
+      </defs>
+      <polygon points={areaPts} fill={`url(#${gradId})`} />
+      <polyline points={linePts} fill="none" stroke={color} strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />
+    </svg>
+  )
+}
+
 function formatChange(changePercent) {
   if (changePercent == null) return '—'
   const sign = changePercent >= 0 ? '+' : ''
   return `${sign}${changePercent.toFixed(2)}%`
 }
 
-const safeId = (s) => s.replace(/[^a-zA-Z0-9]/g, '_')
 
 export function TickerCard({ symbol, quote, sparkline, onClick }) {
   const isPositive = (quote?.changePercent ?? 0) >= 0
   const color      = isPositive ? '#10b981' : '#ef4444'
-  const gradId     = `grad_${safeId(symbol)}`
-  const chartData  = (sparkline ?? []).map((v) => ({ v }))
 
   return (
     <div
@@ -70,27 +97,7 @@ export function TickerCard({ symbol, quote, sparkline, onClick }) {
         </div>
       </div>
 
-      {chartData.length > 1 && (
-        <div className="h-14 mt-3 -mx-1">
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={chartData} margin={{ top: 2, right: 2, left: 2, bottom: 2 }}>
-              <defs>
-                <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%"  stopColor={color} stopOpacity={0.3} />
-                  <stop offset="95%" stopColor={color} stopOpacity={0}   />
-                </linearGradient>
-              </defs>
-              <YAxis domain={['dataMin', 'dataMax']} hide />
-              <Area
-                type="monotone" dataKey="v"
-                stroke={color} strokeWidth={1.5}
-                fill={`url(#${gradId})`}
-                dot={false} isAnimationActive={false}
-              />
-            </AreaChart>
-          </ResponsiveContainer>
-        </div>
-      )}
+      <Sparkline data={sparkline} color={color} symbol={symbol} />
 
       {/* 1D / 1W / YTD performance boxes */}
       <div className="flex gap-1 mt-2">

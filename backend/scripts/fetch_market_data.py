@@ -38,11 +38,15 @@ SYMBOLS = {
     "EWJ":     "Japan (EWJ)",
     "EWG":     "Germany (EWG)",
     "EWU":     "UK (EWU)",
+    "EEM":     "Emerging Markets",
+    "FXI":     "China (FXI)",
     # Commodities
     "CL=F":    "Crude Oil",
     "GC=F":    "Gold",
     "SI=F":    "Silver",
     "PL=F":    "Platinum",
+    "HG=F":    "Copper",
+    "NG=F":    "Natural Gas",
     # Crypto
     "BTC-USD": "Bitcoin",
     "ETH-USD": "Ethereum",
@@ -51,7 +55,12 @@ SYMBOLS = {
     "^VIX":    "Volatility Index",
     "DXY":     "US Dollar Index",
     # Rates
+    "^IRX":    "2Y Treasury Yield",
     "^TNX":    "10Y Treasury Yield",
+    "^TYX":    "30Y Treasury Yield",
+    # Bonds
+    "TLT":     "20Y+ Treasury ETF",
+    "HYG":     "High Yield Bond ETF",
 }
 
 # yfinance uses a different symbol for some tickers

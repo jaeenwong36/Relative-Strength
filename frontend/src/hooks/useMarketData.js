@@ -13,11 +13,12 @@ import { useState, useEffect, useCallback } from 'react'
 const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:3000'
 
 export const US_INDICES    = ['SPY', 'QQQ', 'DIA', 'IWM', 'RSP', '^GSPC']
-export const INTERNATIONAL = ['^HSI', 'EWJ', 'EWG', 'EWU']
-export const COMMODITIES   = ['CL=F', 'GC=F', 'SI=F', 'PL=F']
+export const INTERNATIONAL = ['^HSI', 'EWJ', 'EWG', 'EWU', 'EEM', 'FXI']
+export const COMMODITIES   = ['CL=F', 'GC=F', 'SI=F', 'PL=F', 'HG=F', 'NG=F']
 export const CRYPTO        = ['BTC-USD', 'ETH-USD', 'SOL-USD']
 export const VOL_DOLLAR    = ['^VIX', 'DXY']
-export const RATES         = ['^TNX']
+export const RATES         = ['^IRX', '^TNX', '^TYX']
+export const BONDS         = ['TLT', 'HYG']
 
 export function useMarketData() {
   const [quotes,      setQuotes]      = useState({})
@@ -79,6 +80,6 @@ export function useMarketData() {
 
   return {
     quotes, sparklines, loading, error, refresh, lastUpdated,
-    US_INDICES, INTERNATIONAL, COMMODITIES, CRYPTO, VOL_DOLLAR, RATES,
+    US_INDICES, INTERNATIONAL, COMMODITIES, CRYPTO, VOL_DOLLAR, RATES, BONDS,
   }
 }
