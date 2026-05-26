@@ -16,12 +16,12 @@ const TV_SYMBOL_MAP = {
   'EWU':     'AMEX:EWU',
   'EEM':     'AMEX:EEM',
   'FXI':     'AMEX:FXI',
-  'CL=F':    'NYMEX:CL1!',
-  'GC=F':    'COMEX:GC1!',
-  'SI=F':    'COMEX:SI1!',
-  'PL=F':    'NYMEX:PL1!',
-  'HG=F':    'COMEX:HG1!',
-  'NG=F':    'NYMEX:NG1!',
+  'CL=F':    'AMEX:USO',   // NYMEX:CL1! requires CME subscription → proxy ETF
+  'GC=F':    'AMEX:GLD',   // COMEX:GC1! requires CME subscription → proxy ETF
+  'SI=F':    'AMEX:SLV',   // COMEX:SI1! requires CME subscription → proxy ETF
+  'PL=F':    'AMEX:PPLT',  // NYMEX:PL1! requires CME subscription → proxy ETF
+  'HG=F':    'AMEX:CPER',  // COMEX:HG1! requires CME subscription → proxy ETF
+  'NG=F':    'AMEX:UNG',   // NYMEX:NG1! requires CME subscription → proxy ETF
   'BTC-USD': 'BITSTAMP:BTCUSD',
   'ETH-USD': 'BITSTAMP:ETHUSD',
   'SOL-USD': 'COINBASE:SOLUSD',
@@ -145,7 +145,7 @@ function TvWidget({ tvSym }) {
       width:         '100%',
       height:        '100%',
       locale:        'en',
-      dateRange:     '1D',
+      dateRange:     '1M',
       colorTheme:    'dark',
       isTransparent: true,
       autosize:      true,
