@@ -114,6 +114,7 @@ export function MacroOverview() {
                         key={sym} symbol={sym}
                         quote={quotes[sym]} sparkline={sparklines[sym]}
                         onClick={setActiveSymbol}
+                        chartsReady={!!lastUpdated}
                       />
                     ))}
               </div>

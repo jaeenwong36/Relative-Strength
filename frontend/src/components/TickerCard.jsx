@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react' // useState used for visible
+﻿import { useEffect, useRef, useState } from 'react' // useState used for visible
 import { createChart, CandlestickSeries } from 'lightweight-charts'
 
 const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:3000'
@@ -111,7 +111,7 @@ function CandleMiniChart({ symbol }) {
   return <div ref={containerRef} className="w-full h-44 mt-3" />
 }
 
-export function TickerCard({ symbol, quote, onClick }) {
+export function TickerCard({ symbol, quote, onClick, chartsReady = true }) {
   const isPositive = (quote?.changePercent ?? 0) >= 0
 
   return (
@@ -148,7 +148,7 @@ export function TickerCard({ symbol, quote, onClick }) {
         </div>
       </div>
 
-      <CandleMiniChart symbol={symbol} />
+      {chartsReady ? <CandleMiniChart symbol={symbol} /> : <div className="w-full h-44 mt-3 bg-gray-700/40 rounded animate-pulse" />}
 
       <div className="flex gap-1 mt-2">
         {[
@@ -170,3 +170,4 @@ export function TickerCard({ symbol, quote, onClick }) {
     </div>
   )
 }
+

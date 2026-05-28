@@ -38,11 +38,13 @@ function fgLabel(v) {
 
 function breadthColor(pct) {
   if (pct == null) return '#6b7280'
-  if (pct < 30)    return '#dc2626'
-  if (pct < 45)    return '#f97316'
-  if (pct < 55)    return '#eab308'
-  if (pct < 70)    return '#84cc16'
-  return '#22c55e'
+  if (pct < 20)    return '#a855f7'   // 0–20   extreme oversold  — purple
+  if (pct < 30)    return '#ef4444'   // 20–30  oversold          — red
+  if (pct < 40)    return '#eab308'   // 30–40  weak              — yellow
+  if (pct <= 60)   return '#22c55e'   // 40–60  healthy           — green
+  if (pct < 70)    return '#eab308'   // 60–70  slightly hot      — yellow
+  if (pct < 80)    return '#ef4444'   // 70–80  overbought        — red
+  return '#a855f7'                    // 80–100 extreme overbought — purple
 }
 
 function naaimColor(v) {
@@ -556,9 +558,9 @@ function SecondaryBreadthRow({ data, loading, error, onRefresh, onOpenHistory, r
             refreshMsg.type === 'cooldown' ? 'text-amber-400'   :
             'text-red-400'
           }`}>
-            {refreshMsg.type === 'ok'       ? `✓ ${refreshMsg.text}` :
-             refreshMsg.type === 'cooldown' ? '⚠ Rate limited'       :
-             `⚠ ${refreshMsg.text}`}
+            {refreshMsg.type === 'ok'       ? `âœ“ ${refreshMsg.text}` :
+             refreshMsg.type === 'cooldown' ? 'âš  Rate limited'       :
+             `âš  ${refreshMsg.text}`}
           </span>
         )}
         {cooldownLeft > 0 && (
@@ -778,7 +780,7 @@ function MaBreathCard() {
               disabled={clearing}
               className="px-4 py-1.5 bg-red-950 hover:bg-red-900 disabled:opacity-40 rounded text-xs text-red-300 border border-red-900 transition-colors"
             >
-              {clearing ? 'Clearingâ€¦' : 'Clear'}
+              {clearing ? 'Clearing…' : 'Clear'}
             </button>
           )}
         </div>
@@ -818,9 +820,13 @@ function MaBreathCard() {
         <div className="flex items-center justify-between pt-2 border-t border-gray-700">
           <div className="flex flex-wrap gap-x-3 gap-y-1">
             {[
-              ['#dc2626','< 30%','Oversold'],['#f97316','30–45%','Weak'],
-              ['#eab308','45–55%','Neutral'],['#84cc16','55–70%','Healthy'],
-              ['#22c55e','> 70%','Overbought'],
+              ['#a855f7','< 20%','Extreme Oversold'],
+              ['#ef4444','20–30%','Oversold'],
+              ['#eab308','30–40%','Weak'],
+              ['#22c55e','40–60%','Healthy'],
+              ['#eab308','60–70%','Extended'],
+              ['#ef4444','70–80%','Overbought'],
+              ['#a855f7','> 80%','Extreme Overbought'],
             ].map(([c, range, lbl]) => (
               <div key={range} className="flex items-center gap-1">
                 <div className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: c }} />
@@ -1263,3 +1269,4 @@ function CloseIcon() {
     </svg>
   )
 }
+

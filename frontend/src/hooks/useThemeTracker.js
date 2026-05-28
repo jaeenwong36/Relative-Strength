@@ -1,7 +1,7 @@
-/**
+﻿/**
  * useThemeTracker.js
  * ------------------
- * Fetches theme tracker data once on mount (file-based cache — no polling).
+ * Fetches theme tracker data once on mount (file-based cache â€” no polling).
  *
  * Calls:  GET {API_BASE}/api/theme-tracker
  * Returns { data, fetchedAt, cached }
@@ -44,3 +44,4 @@ export function useThemeTracker() {
 
   return { data, setData, loading, error, lastUpdated, setLastUpdated, refresh }
 }
+

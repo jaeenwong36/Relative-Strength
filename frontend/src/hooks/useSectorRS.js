@@ -1,7 +1,7 @@
-/**
+﻿/**
  * useSectorRS.js
  * --------------
- * Fetches sector RS data once on mount (file-based cache — no polling needed).
+ * Fetches sector RS data once on mount (file-based cache â€” no polling needed).
  *
  * Calls:  GET {API_BASE}/api/sector-rs
  * Returns { data, fetchedAt, cached }
@@ -44,3 +44,4 @@ export function useSectorRS() {
 
   return { data, setData, loading, error, lastUpdated, setLastUpdated, refresh }
 }
+

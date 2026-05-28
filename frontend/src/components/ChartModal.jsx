@@ -1,16 +1,16 @@
-/**
+﻿/**
  * ChartModal.jsx
  * --------------
  * Full-screen modal that renders a TradingView Lightweight Chart for a
- * single ticker.  Supports 7 timeframes (1m → 1w) with OHLCV candles
+ * single ticker.  Supports 7 timeframes (1m â†’ 1w) with OHLCV candles
  * fetched from the backend on demand.
  *
  * Features:
- *  • CandlestickSeries + HistogramSeries (volume) via Lightweight Charts v5
- *  • OHLC info bar that updates on crosshair hover
- *  • ResizeObserver keeps the chart pixel-perfect on window resize
- *  • Per-interval server-side caching means timeframe switches are fast
- *  • Escape key / click-outside closes the modal
+ *  â€¢ CandlestickSeries + HistogramSeries (volume) via Lightweight Charts v5
+ *  â€¢ OHLC info bar that updates on crosshair hover
+ *  â€¢ ResizeObserver keeps the chart pixel-perfect on window resize
+ *  â€¢ Per-interval server-side caching means timeframe switches are fast
+ *  â€¢ Escape key / click-outside closes the modal
  *
  * Calls:  GET {API_BASE}/api/chart-data?symbol=&interval=
  */
@@ -18,7 +18,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { createChart, CandlestickSeries, HistogramSeries, LineSeries, CrosshairMode } from 'lightweight-charts'
 
-// Backend base URL — mirrors the value used in useMarketData.js
+// Backend base URL â€” mirrors the value used in useMarketData.js
 const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:3000'
 
 const TIMEFRAMES = ['1m', '5m', '15m', '1h', '4h', '1d', '1w']
@@ -92,7 +92,7 @@ export function ChartModal({ symbol, quote, onClose }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  // ── Chart initialisation (runs once when modal mounts) ──────────────────
+  // â”€â”€ Chart initialisation (runs once when modal mounts) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   useEffect(() => {
     const container = containerRef.current
     if (!container) return
@@ -126,7 +126,7 @@ export function ChartModal({ symbol, quote, onClose }) {
       handleScale:  { mouseWheel: true, pinch: true, axisDoubleClickReset: true },
     })
 
-    // Candlestick series — main price action
+    // Candlestick series â€” main price action
     const candle = chart.addSeries(CandlestickSeries, {
       upColor:         '#10b981',
       downColor:       '#ef4444',
@@ -137,7 +137,7 @@ export function ChartModal({ symbol, quote, onClose }) {
       priceFormat: priceFormat(symbol),
     })
 
-    // Volume histogram — rides the bottom 20% on its own hidden scale
+    // Volume histogram â€” rides the bottom 20% on its own hidden scale
     const vol = chart.addSeries(HistogramSeries, {
       priceFormat:  { type: 'volume' },
       priceScaleId: 'vol',
@@ -197,7 +197,7 @@ export function ChartModal({ symbol, quote, onClose }) {
     }
   }, [symbol])
 
-  // ── Fetch OHLCV candles whenever timeframe changes (after chart is ready) ─
+  // â”€â”€ Fetch OHLCV candles whenever timeframe changes (after chart is ready) â”€
   const fetchCandles = useCallback(async () => {
     if (!candleRef.current || !volRef.current) return
     setLoading(true)
@@ -254,7 +254,7 @@ export function ChartModal({ symbol, quote, onClose }) {
         style={{ height: 'min(88vh, 700px)' }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* ── Header: symbol + price + timeframe selector + close ── */}
+        {/* â”€â”€ Header: symbol + price + timeframe selector + close â”€â”€ */}
         <div className="flex items-center justify-between px-5 py-3 border-b border-gray-800 shrink-0">
           <div className="flex items-center gap-4 min-w-0">
             <div className="min-w-0">
@@ -304,7 +304,7 @@ export function ChartModal({ symbol, quote, onClose }) {
           </div>
         </div>
 
-        {/* ── OHLC info bar (shows values for the bar under the crosshair) ── */}
+        {/* â”€â”€ OHLC info bar (shows values for the bar under the crosshair) â”€â”€ */}
         <div className="px-5 py-1.5 bg-gray-900 border-b border-gray-800/60 shrink-0 h-8 flex items-center">
           {ohlcInfo ? (
             <div className="flex gap-4 text-xs font-mono tabular-nums">
@@ -318,7 +318,7 @@ export function ChartModal({ symbol, quote, onClose }) {
           )}
         </div>
 
-        {/* ── Chart area ── */}
+        {/* â”€â”€ Chart area â”€â”€ */}
         <div className="relative flex-1 min-h-0">
           {loading && (
             <div className="absolute inset-0 z-10 flex items-center justify-center bg-gray-900/80">
@@ -349,3 +349,4 @@ export function ChartModal({ symbol, quote, onClose }) {
     </div>
   )
 }
+

@@ -1,4 +1,4 @@
-/**
+﻿/**
  * useBreadthData.js
  * -----------------
  * React hook that fetches market breadth data from the backend
@@ -46,3 +46,4 @@ export function useBreadthData() {
 
   return { data, loading, error, lastUpdated, refresh }
 }
+

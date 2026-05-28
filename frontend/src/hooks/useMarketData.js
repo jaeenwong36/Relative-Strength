@@ -1,8 +1,8 @@
-/**
+﻿/**
  * useMarketData.js
  * ----------------
- * React hook that fetches live quote + sparkline + performance data from the backend
- * and re-fetches every 60 seconds.
+ * React hook that fetches live quote + sparkline + performance data from the backend.
+ * Fetches once on mount; subsequent updates are triggered by the manual Refresh button.
  *
  * Calls:  GET {API_BASE}/api/market-data
  * Where API_BASE comes from the VITE_API_URL env variable (see frontend/.env).
@@ -81,3 +81,4 @@ export function useMarketData() {
     US_INDICES, INTERNATIONAL, COMMODITIES, CRYPTO, VOL_DOLLAR, RATES, BONDS,
   }
 }
+

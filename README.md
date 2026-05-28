@@ -1,5 +1,17 @@
 # Market Dashboard
 
+## Summary
+
+A personal market research dashboard built with React and Node.js. It pulls live data from Yahoo Finance via Python (yfinance) and presents it across five tabs: Macro Overview, Sector Strength, Theme Tracker, Breadth Indicators, and Trade Log.
+
+**Macro Overview** displays major indices, commodities, crypto, volatility, rates, and bonds as ticker cards, each with a live TradingView Lightweight Charts mini candlestick. Clicking a card opens a full-screen chart with OHLCV candles, volume, EMA 8/21, SMA 50, and seven selectable timeframes (1m to 1w).
+
+**Sector Strength** and **Theme Tracker** rank ETFs using RS_STS — a relative strength score calculated as the PERCENTRANK of today's ETF/SPY price ratio within the last 22 daily ratios, scaled 0 to 1. A score of 1.0 means the ETF is at its strongest relative to SPY in the rolling one-month window.
+
+**Breadth Indicators** aggregates sentiment and participation data including Fear & Greed, NAAIM, advance/decline, moving-average breadth, and secondary breadth counts.
+
+**Trade Log** tracks positions and calculates Van Tharp R-multiples on closed trades. Initial risk (1R) is frozen at entry as the dollar distance from entry price to initial stop loss across all add actions. Realized P&L is then divided by 1R to produce the R-multiple, giving a risk-normalized view of each trade's outcome independent of position size.
+
 A local React and Node dashboard for monitoring market breadth, sector strength, themes, macro tickers, and your own trade log.
 
 The app has two parts:
@@ -86,8 +98,9 @@ Shows major market groups as ticker cards:
 - Crypto (Top 3).
 - Volatility and dollar.
 - Rates.
+- Bonds (TLT, HYG).
 
-Each card displays quote data, short performance numbers, and a sparkline. Click a card to open a chart modal for that symbol. Use the `Refresh` button to request fresh market data.
+Each card displays quote data, short performance numbers, and a TradingView Lightweight Charts mini candlestick. Click a card to open a full-screen chart modal with OHLCV candles, volume histogram, EMA 8/21, SMA 50, and seven timeframes (1m, 5m, 15m, 1h, 4h, 1d, 1w). An OHLC info bar above the chart updates in real time as you move the crosshair over any candle. Use the `Refresh` button to request fresh market data.
 
 ### Theme Tracker
 
@@ -115,6 +128,8 @@ Tracks the 11 SPDR sector ETFs and ranks their relative strength. The table incl
 - 1D, 1W, 1M, and YTD performance.
 
 Click column headers to sort. Click a sector row to open its holdings table. Click tickers to open charts. Press `Refresh` to fetch and cache the latest sector data.
+
+RS_STS is calculated as the PERCENTRANK of today's sector/SPY closing price ratio within the last 22 daily ratios (approximately one month). A value of 1.0 means the sector is at its highest relative strength versus SPY within that window; 0.0 means its lowest. Both the sector ETF and each individual holding are scored this way.
 
 ### Macro Breadth Indicators
 
@@ -154,6 +169,10 @@ The trade table calculates:
 - `Status`: open or closed.
 
 Use the Trade Log `Refresh` button to update current prices for the symbols in your log.
+
+#### R-Multiples (Van Tharp)
+
+R-multiples are calculated on closed trades only. Initial risk (1R) is the total dollar risk frozen at entry: for each add action, `|entry price − initial stop loss| × shares`, summed across all adds so averaged-in positions are correctly reflected. The R-multiple is then `realized P&L ÷ total 1R`. This gives a risk-normalized outcome that is independent of position size — a +2R trade means you made twice your initial risk regardless of how many shares you held.
 
 #### Global Stats
 
