@@ -341,9 +341,9 @@ export function ThemeTracker() {
                 manRefreshMsg.type === 'cooldown' ? 'text-amber-400'   :
                 'text-red-400'
               }`}>
-                {manRefreshMsg.type === 'ok'       ? `âœ“ ${manRefreshMsg.text}` :
-                 manRefreshMsg.type === 'cooldown'  ? 'âš  Rate limited'          :
-                 `âš  ${manRefreshMsg.text}`}
+                {manRefreshMsg.type === 'ok'       ? `✓ ${manRefreshMsg.text}` :
+                 manRefreshMsg.type === 'cooldown'  ? '⚠ Rate limited'          :
+                 `⚠ ${manRefreshMsg.text}`}
               </span>
             )}
             {manCooldownLeft > 0 && (

@@ -586,9 +586,9 @@ export function MySetups() {
               quoteRefresh.message.type === 'cooldown' ? 'text-amber-400'   :
               'text-red-400'
             }`}>
-              {quoteRefresh.message.type === 'ok'       ? `âœ“ ${quoteRefresh.message.text}` :
-               quoteRefresh.message.type === 'cooldown' ? 'âš  Rate limited'                 :
-               `âš  ${quoteRefresh.message.text}`}
+              {quoteRefresh.message.type === 'ok'       ? `✓ ${quoteRefresh.message.text}` :
+               quoteRefresh.message.type === 'cooldown' ? '⚠ Rate limited'                 :
+               `⚠ ${quoteRefresh.message.text}`}
             </span>
           )}
           {quoteRefresh.cooldownLeft > 0 && (
@@ -1067,7 +1067,7 @@ function ProfitFactorStat({ stats }) {
   const value = stats === null || stats.profitFactor === null
     ? '—'
     : stats.profitFactor === Infinity
-      ? 'âˆž'
+      ? '∞'
       : stats.profitFactor.toFixed(2)
   const tone = stats?.profitFactor > 1 ? 'text-emerald-400' : stats?.profitFactor !== null ? 'text-red-400' : 'text-gray-100'
   return (
@@ -1094,7 +1094,7 @@ function ComingSoonStat({ label }) {
     <div className="bg-gray-800 rounded-lg border border-gray-700 px-4 py-3 flex flex-col">
       <div className="text-[10px] uppercase tracking-wide text-gray-600 mb-1">{label}</div>
       <div className="flex-1 flex flex-col items-center justify-center gap-0.5 py-1">
-        <span className="text-xl font-light text-gray-700 leading-none">âœ•</span>
+        <span className="text-xl font-light text-gray-700 leading-none">✕</span>
         <span className="text-[9px] text-gray-700">coming soon</span>
       </div>
     </div>

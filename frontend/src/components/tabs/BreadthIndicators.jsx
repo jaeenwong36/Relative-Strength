@@ -558,9 +558,9 @@ function SecondaryBreadthRow({ data, loading, error, onRefresh, onOpenHistory, r
             refreshMsg.type === 'cooldown' ? 'text-amber-400'   :
             'text-red-400'
           }`}>
-            {refreshMsg.type === 'ok'       ? `âœ“ ${refreshMsg.text}` :
-             refreshMsg.type === 'cooldown' ? 'âš  Rate limited'       :
-             `âš  ${refreshMsg.text}`}
+            {refreshMsg.type === 'ok'       ? `✓ ${refreshMsg.text}` :
+             refreshMsg.type === 'cooldown' ? '⚠ Rate limited'       :
+             `⚠ ${refreshMsg.text}`}
           </span>
         )}
         {cooldownLeft > 0 && (
