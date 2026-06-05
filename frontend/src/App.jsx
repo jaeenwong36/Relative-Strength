@@ -9,6 +9,7 @@ import { MacroOverview }     from './components/tabs/MacroOverview'
 import { ThemeTracker }      from './components/tabs/ThemeTracker'
 import { SectorRS }          from './components/tabs/SectorRS'
 import { Universe }          from './components/tabs/Universe'
+import { Movers }            from './components/tabs/Movers'
 import { BreadthIndicators } from './components/tabs/BreadthIndicators'
 import { MySetups }          from './components/tabs/MySetups'
 
@@ -16,6 +17,7 @@ const TABS = [
   { id: 'theme-tracker', label: 'Theme Tracker',     component: ThemeTracker      },
   { id: 'sector-rs',     label: 'Sector Strength',   component: SectorRS          },
   { id: 'universe',      label: 'Universe',          component: Universe          },
+  { id: 'movers',        label: 'Movers',            component: Movers            },
   { id: 'macro-overview',label: 'Macro Overview',    component: MacroOverview     },
   { id: 'breadth',       label: 'Breadth Indicators',component: BreadthIndicators },
   { id: 'my-setups',     label: 'Trade Log',         component: MySetups          },
@@ -26,7 +28,7 @@ export default function App() {
   const ActiveComponent = TABS.find((t) => t.id === activeTab)?.component
 
   // Wide, column-heavy tabs (Universe screener, Trade Log) get a roomier shell.
-  const WIDE_TABS = ['universe', 'my-setups']
+  const WIDE_TABS = ['universe', 'movers', 'my-setups']
   const shellWidth = WIDE_TABS.includes(activeTab) ? 'max-w-[1800px]' : 'max-w-7xl'
 
   return (
