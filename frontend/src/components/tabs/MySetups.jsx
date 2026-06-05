@@ -73,13 +73,6 @@ function fmtNumber(value) {
   })
 }
 
-function fmtCooldown(secs) {
-  if (secs <= 0) return ''
-  const minutes = Math.floor(secs / 60)
-  const seconds = secs % 60
-  return minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`
-}
-
 function summarizeTrade(trade) {
   const totals = trade.actions.reduce(
     (acc, action) => {
@@ -204,8 +197,6 @@ export function MySetups() {
   const [quoteRefresh, setQuoteRefresh] = useState({
     loading: false,
     message: null,
-    cooldownEnd: 0,
-    cooldownLeft: 0,
   })
   const [expandedPeriods, setExpandedPeriods] = useState(new Set())
 
@@ -259,23 +250,6 @@ export function MySetups() {
     }
     init()
   }, [persistTrades])
-
-  useEffect(() => {
-    if (quoteRefresh.cooldownEnd <= 0) return
-
-    const tick = () => {
-      const left = Math.max(0, Math.ceil((quoteRefresh.cooldownEnd - Date.now()) / 1000))
-      setQuoteRefresh((prev) => ({
-        ...prev,
-        cooldownLeft: left,
-        cooldownEnd: left <= 0 ? 0 : prev.cooldownEnd,
-      }))
-    }
-
-    tick()
-    const id = setInterval(tick, 1000)
-    return () => clearInterval(id)
-  }, [quoteRefresh.cooldownEnd])
 
   const activeTrade = useMemo(
     () => trades.find((trade) => trade.id === activeTradeId) ?? null,
@@ -332,16 +306,16 @@ export function MySetups() {
           else holdLosers.push(days)
         }
 
-        // R-multiple — closed trades only, uses INITIAL stop loss frozen at entry.
-        // Sum risk across ALL add actions so averaged-in positions are correctly
-        // reflected in initialR.
+        // R-multiple — closed trades only. Version 1: first add only for initialR
+        // so that pyramid adds don't distort the risk denominator.
         if (summary.status === 'Closed') {
-          const stopLoss      = toNumber(trade.initialStopLoss)
-          const totalInitialR = trade.actions
-            .filter(a => a.type === 'add')
-            .reduce((sum, a) => sum + Math.abs((toNumber(a.price) - stopLoss) * toNumber(a.shares)), 0)
-          if (totalInitialR > 0) {
-            const r = pl / totalInitialR
+          const stopLoss  = toNumber(trade.initialStopLoss)
+          const firstAdd  = trade.actions.find(a => a.type === 'add')
+          const initialR  = firstAdd
+            ? Math.abs((toNumber(firstAdd.price) - stopLoss) * toNumber(firstAdd.shares))
+            : 0
+          if (initialR > 0) {
+            const r = pl / initialR
             if (pl > 0) rWinners.push(r)
             else rLosers.push(r)
           }
@@ -509,9 +483,9 @@ export function MySetups() {
 
   async function refreshCurrentPrices() {
     const symbols = [...new Set(trades.map((trade) => trade.symbol?.trim().toUpperCase()).filter(Boolean))]
-    if (symbols.length === 0 || quoteRefresh.loading || quoteRefresh.cooldownLeft > 0) return
+    if (symbols.length === 0 || quoteRefresh.loading) return
 
-    setQuoteRefresh((prev) => ({ ...prev, loading: true, message: null }))
+    setQuoteRefresh({ loading: true, message: null })
     try {
       const res = await fetch(`${API_BASE}/api/trade-quotes/refresh`, {
         method: 'POST',
@@ -520,15 +494,6 @@ export function MySetups() {
       })
 
       const body = await res.json().catch(() => ({}))
-      if (res.status === 429) {
-        setQuoteRefresh((prev) => ({
-          ...prev,
-          loading: false,
-          message: { type: 'cooldown' },
-          cooldownEnd: body.retryAfterSecs ? Date.now() + body.retryAfterSecs * 1000 : prev.cooldownEnd,
-        }))
-        return
-      }
       if (!res.ok) throw new Error(body.error ?? `Server error ${res.status}`)
 
       const quotes = body.data ?? {}
@@ -542,14 +507,9 @@ export function MySetups() {
         hour: '2-digit',
         minute: '2-digit',
       })
-      setQuoteRefresh((prev) => ({
-        ...prev,
-        loading: false,
-        message: { type: 'ok', text: `Updated ${time}` },
-        cooldownEnd: Date.now() + 2 * 60 * 1000,
-      }))
+      setQuoteRefresh({ loading: false, message: { type: 'ok', text: `Updated ${time}` } })
     } catch (err) {
-      setQuoteRefresh((prev) => ({ ...prev, loading: false, message: { type: 'error', text: err.message } }))
+      setQuoteRefresh({ loading: false, message: { type: 'error', text: err.message } })
     }
   }
 
@@ -581,22 +541,13 @@ export function MySetups() {
         {/* Quote refresh controls */}
         <div className="flex items-center justify-end gap-2">
           {quoteRefresh.message && (
-            <span className={`text-xs ${
-              quoteRefresh.message.type === 'ok'       ? 'text-emerald-400' :
-              quoteRefresh.message.type === 'cooldown' ? 'text-amber-400'   :
-              'text-red-400'
-            }`}>
-              {quoteRefresh.message.type === 'ok'       ? `✓ ${quoteRefresh.message.text}` :
-               quoteRefresh.message.type === 'cooldown' ? '⚠ Rate limited'                 :
-               `⚠ ${quoteRefresh.message.text}`}
+            <span className={`text-xs ${quoteRefresh.message.type === 'ok' ? 'text-emerald-400' : 'text-red-400'}`}>
+              {quoteRefresh.message.type === 'ok' ? `✓ ${quoteRefresh.message.text}` : `⚠ ${quoteRefresh.message.text}`}
             </span>
-          )}
-          {quoteRefresh.cooldownLeft > 0 && (
-            <span className="text-xs text-gray-600">{fmtCooldown(quoteRefresh.cooldownLeft)}</span>
           )}
           <button
             onClick={refreshCurrentPrices}
-            disabled={quoteRefresh.loading || quoteRefresh.cooldownLeft > 0 || trades.length === 0}
+            disabled={quoteRefresh.loading || trades.length === 0}
             className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-gray-800 hover:bg-gray-700 disabled:opacity-40 rounded-lg text-gray-300 border border-gray-700 transition-colors"
           >
             <RefreshIcon spinning={quoteRefresh.loading} />
@@ -747,9 +698,10 @@ export function MySetups() {
                                       return <td className="px-4 py-3 text-right font-mono text-gray-700">—</td>
                                     }
                                     const stopLoss = toNumber(trade.initialStopLoss)
-                                    const initialR = trade.actions
-                                      .filter(a => a.type === 'add')
-                                      .reduce((sum, a) => sum + Math.abs((toNumber(a.price) - stopLoss) * toNumber(a.shares)), 0)
+                                    const firstAdd = trade.actions.find(a => a.type === 'add')
+                                    const initialR = firstAdd
+                                      ? Math.abs((toNumber(firstAdd.price) - stopLoss) * toNumber(firstAdd.shares))
+                                      : 0
                                     if (initialR <= 0) {
                                       return <td className="px-4 py-3 text-right font-mono text-gray-700">—</td>
                                     }
@@ -1085,18 +1037,6 @@ function ExpectancyStat({ stats }) {
     <div className="bg-gray-800 rounded-lg border border-gray-700 px-4 py-3">
       <div className="text-[10px] uppercase tracking-wide text-gray-600 mb-1">Expectancy</div>
       <div className={`text-lg font-bold tabular-nums mt-1 ${tone}`}>{value}</div>
-    </div>
-  )
-}
-
-function ComingSoonStat({ label }) {
-  return (
-    <div className="bg-gray-800 rounded-lg border border-gray-700 px-4 py-3 flex flex-col">
-      <div className="text-[10px] uppercase tracking-wide text-gray-600 mb-1">{label}</div>
-      <div className="flex-1 flex flex-col items-center justify-center gap-0.5 py-1">
-        <span className="text-xl font-light text-gray-700 leading-none">✕</span>
-        <span className="text-[9px] text-gray-700">coming soon</span>
-      </div>
     </div>
   )
 }

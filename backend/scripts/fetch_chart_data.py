@@ -73,6 +73,60 @@ def safe_float(val, decimals=6):
         return None
 
 
+def _live_quote(symbol):
+    """Latest regular-market OHLC + price via Yahoo's v7 quote endpoint (through
+    yfinance's authenticated session). Yahoo's daily history often omits/NaNs the
+    current session, so this is used to make the daily chart's last candle live.
+    Returns the quote dict, or None on any failure."""
+    try:
+        from yfinance import data as _yfdata
+        yf.Ticker("SPY").fast_info.last_price          # warm cookie/crumb
+        r = _yfdata.YfData().get(
+            "https://query2.finance.yahoo.com/v7/finance/quote",
+            params={"symbols": symbol},
+        )
+        if r.status_code != 200:
+            return None
+        res = r.json().get("quoteResponse", {}).get("result", [])
+        return res[0] if res else None
+    except Exception:
+        return None
+
+
+def _append_live_candle(result, hist, quote):
+    """Fold today's live price into the daily series: update the in-progress bar
+    if present, else append today's candle (the bar Yahoo's history dropped)."""
+    if not result or not quote or quote.get("regularMarketPrice") is None:
+        return
+    import pandas as pd
+    price = safe_float(quote.get("regularMarketPrice"))
+    if price is None:
+        return
+    o   = safe_float(quote.get("regularMarketOpen"))    or price
+    hi  = safe_float(quote.get("regularMarketDayHigh")) or price
+    lo  = safe_float(quote.get("regularMarketDayLow"))  or price
+    vol = safe_float(quote.get("regularMarketVolume"), 0) or 0
+    hi  = max(hi, price, o)
+    lo  = min(lo, price, o)
+
+    tz = getattr(hist.index, "tz", None)
+    mt = quote.get("regularMarketTime")
+    try:
+        ts = pd.Timestamp(mt, unit="s", tz="UTC")
+        ts = ts.tz_convert(tz) if tz is not None else ts.tz_localize(None)
+    except Exception:
+        ts = pd.Timestamp.now(tz) if tz is not None else pd.Timestamp.now()
+    t_today = int(ts.normalize().timestamp())          # midnight of the session, same convention as history
+
+    last = result[-1]
+    if last["time"] >= t_today:                        # in-progress bar already there
+        last["close"] = price
+        last["high"]  = max(last["high"], hi)
+        last["low"]   = min(last["low"], lo)
+    elif t_today > last["time"]:                        # today's bar missing → add it
+        result.append({"time": t_today, "open": o, "high": hi, "low": lo, "close": price, "volume": vol})
+
+
 def main():
     if len(sys.argv) < 3:
         sys.stderr.write("Usage: fetch_chart_data.py <symbol> <interval> [period]\n")
@@ -143,6 +197,11 @@ def main():
         result.append({"time": t, "open": o, "high": h, "low": l, "close": c, "volume": v})
 
     result.sort(key=lambda x: x["time"])   # Lightweight Charts requires ascending order
+
+    # Daily history lags (latest bar is often NaN/missing) → make the last candle
+    # reflect today's live price so the chart matches the live header quote.
+    if interval == "1d":
+        _append_live_candle(result, hist, _live_quote(yf_sym))
 
     sys.stdout.write(json.dumps(result))
     sys.stdout.flush()

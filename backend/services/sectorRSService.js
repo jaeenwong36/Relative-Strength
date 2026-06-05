@@ -1,89 +1,62 @@
 /**
  * sectorRSService.js
  * ------------------
- * File-based cache for sector RS data.
- * Refreshed manually via POST /api/sector-rs/refresh.
- * Rate limit: one refresh per 10 minutes.
+ * Assembles the Sector Strength view from the shared Universe store — NO yfinance,
+ * NO rate limiter. The Universe Data refresh fetches every sector-ETF + holding
+ * metric and the ETF structure (full SSGA holdings per sector). Here we just shape
+ * that into the { sectors, holdings } payload the frontend already expects.
+ *
+ * Only as fresh as the last Universe Data refresh; empty until the first refresh
+ * writes `structure` into universe.json.
  */
 
-import { fileURLToPath }                          from 'url'
-import { dirname, join }                          from 'path'
-import { readFileSync, writeFileSync, mkdirSync } from 'fs'
-import { runPython }                              from './pythonRunner.js'
-import { checkCooldown, markRefreshed }           from './refreshRateLimiter.js'
+import { getStocksMap, getStructure, getDataFetchedAt } from './universeService.js'
 
-const __dirname  = dirname(fileURLToPath(import.meta.url))
-const SCRIPT     = join(__dirname, '../scripts/fetch_sector_data.py')
-const CACHE_DIR  = join(__dirname, '../cache')
-const CACHE_FILE = join(CACHE_DIR, 'sector_rs.json')
-const TIMEOUT    = 300_000  // 5 min
+const METRIC_KEYS = [
+  'price', 'perf1d', 'perf1w', 'perf1m', 'perfYtd',
+  'extension', 'adrPct', 'rsSts', 'sma50', 'atr14Pct',
+]
 
-let cache    = null
-let cacheAt  = 0
-let inflight = null
-
-// ── Load cache from disk on startup ──────────────────────────────────────────
-mkdirSync(CACHE_DIR, { recursive: true })
-
-try {
-  const saved = JSON.parse(readFileSync(CACHE_FILE, 'utf8'))
-  cache       = saved.data
-  cacheAt     = saved.cacheAt ?? 0
-  console.log('[sector-rs] Loaded cache from disk:', new Date(cacheAt).toLocaleString())
-} catch {
-  console.log('[sector-rs] No disk cache — use the Refresh button to fetch data')
+function pickMetrics(s) {
+  const o = {}
+  for (const k of METRIC_KEYS) o[k] = s ? (s[k] ?? null) : null
+  return o
 }
 
-// ── Fetch / cache write ───────────────────────────────────────────────────────
+function assemble() {
+  const stocks    = getStocksMap()
+  const structure = getStructure()
+  if (!structure?.sectors) return null
 
-async function _doFetch() {
-  let raw
-  try {
-    raw = await runPython(SCRIPT, [], TIMEOUT)
-  } catch (err) {
-    console.error('[sector-rs] Python run failed:', err.message)
-    return { success: false, error: err.message }
+  const order    = structure.sectorOrder ?? Object.keys(structure.sectors)
+  const sectors  = {}
+  const holdings = {}
+  for (const sym of order) {
+    const meta = structure.sectors[sym]
+    if (!meta) continue
+    const m = pickMetrics(stocks[sym])
+    if (sym === 'SPY') m.rsSts = 1.0           // benchmark is RS=1.0 by definition
+    sectors[sym] = { symbol: sym, name: meta.name, ...m }
+
+    const hold = structure.sectorHoldings?.[sym]
+    if (hold) {
+      holdings[sym] = hold.map(h => ({
+        symbol: h.symbol, name: h.name, weight: h.weight, ...pickMetrics(stocks[h.symbol]),
+      }))
+    }
   }
 
-  try {
-    cache   = { sectors: raw.sectors, holdings: raw.holdings, fetchedAt: raw.fetchedAt }
-    cacheAt = Date.now()
-    writeFileSync(CACHE_FILE, JSON.stringify({ data: cache, cacheAt }, null, 2))
-    console.log(`[sector-rs] Cache updated at ${new Date(cacheAt).toLocaleString()}`)
-    return { success: true }
-  } catch (err) {
-    console.error('[sector-rs] Cache write failed:', err.message)
-    return { success: false, error: err.message }
-  }
+  const at = getDataFetchedAt()
+  return { sectors, holdings, fetchedAt: at ? new Date(at).toISOString() : null }
 }
-
-function runFetch() {
-  if (inflight) return inflight
-  inflight = _doFetch().finally(() => { inflight = null })
-  return inflight
-}
-
-// ── Public API ────────────────────────────────────────────────────────────────
 
 export async function getSectorRS() {
-  if (cache) return { data: cache, fetchedAt: cacheAt, cached: true }
+  const data = assemble()
+  if (data) return { data, fetchedAt: getDataFetchedAt(), cached: true }
   return { data: null, fetchedAt: null, cached: false }
 }
 
 export async function refreshSectorRS() {
-  const { limited, retryAfterSecs } = checkCooldown()
-  if (limited) {
-    console.log(`[sector-rs] Rate limited — ${retryAfterSecs}s remaining`)
-    return { rateLimited: true, retryAfterSecs, data: cache, fetchedAt: cacheAt }
-  }
-
-  markRefreshed()
-  console.log('[sector-rs] Manual refresh triggered')
-  const result = await runFetch()
-
-  return {
-    data:      cache,
-    fetchedAt: cacheAt,
-    error:     result?.success === false ? result.error : null,
-  }
+  // No fetch — just re-shape the current Universe store.
+  return { data: assemble(), fetchedAt: getDataFetchedAt(), error: null }
 }

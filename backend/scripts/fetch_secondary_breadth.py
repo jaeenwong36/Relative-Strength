@@ -12,14 +12,21 @@ Called by secondaryBreadthService.js.
 import csv
 import io
 import json
+import subprocess
 import sys
-import urllib.request
 from datetime import datetime, timezone
 
+# Primary URL: pub endpoint (new Sheets format — old /spreadsheet/pub?key= is dead)
 SHEET_CSV_URL = (
-    'https://docs.google.com/spreadsheet/pub'
-    '?key=0Am_cU8NLIU20dEhiQnVHN3Nnc3B1S3J6eGhKZFo0N3c'
-    '&output=csv'
+    'https://docs.google.com/spreadsheets/d'
+    '/1O6OhS7ciA8zwfycBfGPbP2fWJnR0pn2UUvFZVDP9jpE'
+    '/pub?output=csv'
+)
+# Fallback: gviz endpoint uses a different CDN, 1 header row instead of 2
+SHEET_CSV_URL_FALLBACK = (
+    'https://docs.google.com/spreadsheets/d'
+    '/1O6OhS7ciA8zwfycBfGPbP2fWJnR0pn2UUvFZVDP9jpE'
+    '/gviz/tq?tqx=out:csv'
 )
 
 # (csv_index, json_key, type)
@@ -67,20 +74,39 @@ def parse_val(s, typ):
         return None
 
 
+def fetch_csv():
+    """Returns (text, header_rows) where header_rows is how many rows to skip.
+    Uses curl.exe (ships with Windows 10+) to avoid Python urllib/requests
+    hanging in subprocess environments."""
+    last_exc = None
+    for url, header_rows in ((SHEET_CSV_URL, 2), (SHEET_CSV_URL_FALLBACK, 1)):
+        try:
+            result = subprocess.run(
+                ['curl', '-L', '-s', '-f', '--max-time', '20', url],
+                capture_output=True, text=True, timeout=25,
+            )
+            if result.returncode != 0:
+                raise RuntimeError(result.stderr.strip() or f'curl exit {result.returncode}')
+            if not result.stdout.strip():
+                raise RuntimeError('curl returned empty response')
+            return result.stdout, header_rows
+        except Exception as exc:
+            last_exc = exc
+    raise last_exc
+
+
 def main():
-    req = urllib.request.Request(
-        SHEET_CSV_URL,
-        headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'},
-    )
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        text = resp.read().decode('utf-8')
+    try:
+        text, header_rows = fetch_csv()
+    except Exception as exc:
+        print(f'ERROR fetching sheet: {exc}', file=sys.stderr)
+        sys.exit(1)
 
     reader = csv.reader(io.StringIO(text))
     rows   = list(reader)
 
-    # rows[0] = group header, rows[1] = column names, rows[2:] = data
     history = []
-    for row in rows[2:]:
+    for row in rows[header_rows:]:
         if not row or not row[0].strip():
             continue
 

@@ -303,7 +303,7 @@ def fetch_one_etf(symbol, name):
     }
     try:
         ticker = yf.Ticker(symbol)
-        hist   = ticker.history(period="2y", interval="1d")
+        hist   = ticker.history(period="1y", interval="1d")
 
         if hist is None or len(hist) < 2:
             return symbol, empty
@@ -498,56 +498,109 @@ def fetch_holdings_for_etf(etf_symbol):
 
 # ── Individual holding price fetching ─────────────────────────────────────────
 
-def fetch_one_holding(symbol):
-    empty = {
+def _empty_holding():
+    return {
         "price": None, "perf1d": None,
         "perf1w": None, "perf1m": None, "perfYtd": None,
         "extension": None, "adrPct": None, "sma50": None, "atr14Pct": None,
         "_closes22": None,
     }
+
+
+def _metrics_from_ohlcv(closes, highs, lows):
+    """Compute all per-ticker metrics from pandas Series. Returns a metrics dict."""
+    n          = len(closes)
+    price      = safe_float(closes.iloc[-1])
+    prev_close = safe_float(closes.iloc[-2])
+    week_ago   = safe_float(closes.iloc[max(0, n - 6)])
+    month_ago  = safe_float(closes.iloc[max(0, n - 22)])
+    ytd_start  = find_ytd_open(closes)
+    sma50      = safe_float(closes.iloc[-50:].mean()) if n >= 50 else safe_float(closes.mean())
+    atr14_pct  = calc_atr14_pct(list(highs.values), list(lows.values), list(closes.values), price)
+    adr_pct    = calc_adr_pct(list(highs.values), list(lows.values))
+    extension  = calc_extension(price, sma50, atr14_pct)
+    closes22   = [safe_float(c, 6) for c in closes.iloc[-22:][::-1].values]
+    return {
+        "price":     price,
+        "perf1d":    perf_pct(price, prev_close),
+        "perf1w":    perf_pct(price, week_ago),
+        "perf1m":    perf_pct(price, month_ago),
+        "perfYtd":   perf_pct(price, ytd_start),
+        "extension": safe_float(extension, 2),
+        "adrPct":    safe_float(adr_pct, 2),
+        "sma50":     safe_float(sma50, 2),
+        "atr14Pct":  safe_float(atr14_pct, 2),
+        "_closes22": closes22,
+    }
+
+
+def batch_fetch_holdings(symbols):
+    """Batch-download OHLCV for all holding symbols using yf.download().
+
+    Chunks into groups of 200 to stay under URL limits and avoid rate limiting.
+    Returns {symbol: metrics_dict} with the same shape as fetch_one_holding.
+    """
+    if not symbols:
+        return {}
+
+    results = {}
+    CHUNK = 200
+
+    for i in range(0, len(symbols), CHUNK):
+        chunk = symbols[i:i + CHUNK]
+        try:
+            df = yf.download(
+                chunk,
+                period="1y",
+                interval="1d",
+                group_by="ticker",
+                auto_adjust=True,
+                threads=True,
+                progress=False,
+            )
+        except Exception as exc:
+            print(f"[batch_fetch chunk {i}] download failed: {exc}", file=sys.stderr)
+            for sym in chunk:
+                results[sym] = _empty_holding()
+            continue
+
+        if df is None or df.empty:
+            for sym in chunk:
+                results[sym] = _empty_holding()
+            continue
+
+        for sym in chunk:
+            try:
+                # Single-ticker download returns flat DataFrame; multi-ticker returns (sym, field)
+                hist = df[sym] if len(chunk) > 1 else df
+                if hist is None or hist.empty or len(hist) < 2:
+                    results[sym] = _empty_holding()
+                    continue
+                hist = hist.dropna(subset=["Close"])
+                if len(hist) < 2:
+                    results[sym] = _empty_holding()
+                    continue
+                results[sym] = _metrics_from_ohlcv(hist["Close"], hist["High"], hist["Low"])
+            except Exception as exc:
+                print(f"[batch_fetch {sym}] {exc}", file=sys.stderr)
+                results[sym] = _empty_holding()
+
+    return results
+
+
+def fetch_one_holding(symbol):
+    empty = _empty_holding()
     try:
         ticker = yf.Ticker(symbol)
-        hist   = ticker.history(period="2y", interval="1d")
+        hist   = ticker.history(period="1y", interval="1d")
 
         if hist is None or len(hist) < 2:
             return symbol, empty
 
-        hist       = hist.dropna(subset=["Close"])
-        closes     = hist["Close"]
-        highs      = hist["High"]
-        lows       = hist["Low"]
-        n          = len(closes)
-        try:
-            price = safe_float(ticker.fast_info.last_price)
-        except Exception:
-            price = None
-        price      = price or safe_float(closes.iloc[-1])
-        prev_close = safe_float(closes.iloc[-2])
-        week_ago   = safe_float(closes.iloc[max(0, n - 6)])
-        month_ago  = safe_float(closes.iloc[max(0, n - 22)])
-        ytd_start  = find_ytd_open(closes)
-
-        sma50 = safe_float(closes.iloc[-50:].mean()) if n >= 50 else safe_float(closes.mean())
-        atr14_pct = calc_atr14_pct(
-            list(highs.values), list(lows.values), list(closes.values), price,
-        )
-        adr_pct   = calc_adr_pct(list(highs.values), list(lows.values))
-        extension = calc_extension(price, sma50, atr14_pct)
-
-        closes22 = [safe_float(c, 6) for c in closes.iloc[-22:][::-1].values]
-
-        return symbol, {
-            "price":     price,
-            "perf1d":    perf_pct(price, prev_close),
-            "perf1w":    perf_pct(price, week_ago),
-            "perf1m":    perf_pct(price, month_ago),
-            "perfYtd":   perf_pct(price, ytd_start),
-            "extension": safe_float(extension, 2),
-            "adrPct":    safe_float(adr_pct, 2),
-            "sma50":     safe_float(sma50, 2),
-            "atr14Pct":  safe_float(atr14_pct, 2),
-            "_closes22": closes22,
-        }
+        hist = hist.dropna(subset=["Close"])
+        if len(hist) < 2:
+            return symbol, empty
+        return symbol, _metrics_from_ohlcv(hist["Close"], hist["High"], hist["Low"])
     except Exception:
         return symbol, empty
 
@@ -588,7 +641,7 @@ def main():
         # strip the helper field before output
         sec.pop("_closes22", None)
 
-    # Step 2: fetch prices for all unique holding tickers
+    # Step 2: batch-fetch prices for all unique holding tickers
     unique_syms = list({
         h["symbol"]
         for items in holdings_raw.values()
@@ -596,14 +649,7 @@ def main():
         if h.get("symbol")
     })
 
-    holding_prices = {}
-    if unique_syms:
-        with ThreadPoolExecutor(max_workers=24) as pool:
-            futs = {pool.submit(fetch_one_holding, sym): sym for sym in unique_syms}
-            for fut in as_completed(futs):
-                sym = futs[fut]
-                _, data = fut.result()
-                holding_prices[sym] = data
+    holding_prices = batch_fetch_holdings(unique_syms)
 
     # Step 2b: compute RS_STS for every holding using SPY's 22-day closes.
     # Each holding gets its own time-series percent rank of close/SPY ratio.

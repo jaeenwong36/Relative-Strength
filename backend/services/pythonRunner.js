@@ -30,8 +30,68 @@ export function runPython(scriptPath, args = [], timeout = 60_000) {
     py.stderr.on('data', (chunk) => { stderr += chunk })
 
     py.on('close', (code) => {
+      if (code === null)
+        return reject(new Error(`Python script timed out after ${timeout / 1000}s and was killed`))
       if (code !== 0)
         return reject(new Error(stderr.trim() || `Python exited with code ${code}`))
+      try {
+        resolve(JSON.parse(stdout))
+      } catch {
+        reject(new Error(`JSON parse failed. stdout: ${stdout.slice(0, 300)}`))
+      }
+    })
+
+    py.on('error', (err) => {
+      if (err.code === 'ENOENT')
+        reject(new Error(`"${PYTHON}" not found — install Python then run: pip install yfinance`))
+      else
+        reject(err)
+    })
+  })
+}
+
+/**
+ * Long-running variant for background jobs (e.g. the full-universe fetch).
+ *
+ * Identical to runPython but additionally parses progress lines the script
+ * emits on stderr in the form `PROGRESS <done> <total>` and forwards them to
+ * the optional onProgress callback. The final parsed JSON still comes from
+ * stdout at exit.
+ *
+ * @param {string}   scriptPath  Absolute path to the .py file
+ * @param {string[]} args        Command-line arguments
+ * @param {object}   opts
+ * @param {number}   opts.timeout      Process timeout in ms (default 45 min)
+ * @param {(p:{done:number,total:number})=>void} opts.onProgress  progress callback
+ * @returns {Promise<any>}       Parsed JSON from the script's stdout
+ */
+export function runPythonBackground(scriptPath, args = [], { timeout = 2_700_000, onProgress } = {}) {
+  return new Promise((resolve, reject) => {
+    const py = spawn(PYTHON, [scriptPath, ...args], { timeout })
+    let stdout = ''
+    let stderr = ''
+    let stderrTail = ''  // buffer partial lines across chunks for PROGRESS parsing
+
+    py.stdout.on('data', (chunk) => { stdout += chunk })
+
+    py.stderr.on('data', (chunk) => {
+      stderr += chunk
+      stderrTail += chunk
+      const lines = stderrTail.split('\n')
+      stderrTail = lines.pop() ?? ''  // keep the last, possibly-incomplete line
+      for (const line of lines) {
+        const m = /^PROGRESS\s+(\d+)\s+(\d+)/.exec(line.trim())
+        if (m && typeof onProgress === 'function') {
+          onProgress({ done: Number(m[1]), total: Number(m[2]) })
+        }
+      }
+    })
+
+    py.on('close', (code) => {
+      if (code === null)
+        return reject(new Error(`Python script timed out after ${timeout / 1000}s and was killed`))
+      if (code !== 0)
+        return reject(new Error(stderr.trim().slice(-500) || `Python exited with code ${code}`))
       try {
         resolve(JSON.parse(stdout))
       } catch {

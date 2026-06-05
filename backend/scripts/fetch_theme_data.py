@@ -36,7 +36,7 @@ Output:
 import json
 import math
 import sys
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed  # ThreadPoolExecutor used for ETF fetches
 from datetime import datetime, timezone
 
 import yfinance as yf
@@ -45,8 +45,8 @@ from fetch_sector_data import (
     safe_float,
     compute_rs_sts,
     fetch_one_etf,
-    fetch_one_holding,
     fetch_holdings_for_etf,
+    batch_fetch_holdings,
     _yahoo_symbol,
 )
 
@@ -54,7 +54,7 @@ from fetch_sector_data import (
 MIN_AUM = 100_000_000  # $100M
 HOLDINGS_PER_ETF = 10
 
-# Curated thematic ETF universe (~83 entries; AUM filter prunes anything <$100M)
+# Curated thematic ETF universe (~98 entries; AUM filter prunes anything <$100M)
 # Tuple form: (ticker, display name, theme label)
 THEME_ETFS = [
     # Semiconductors
@@ -163,6 +163,45 @@ THEME_ETFS = [
     ("KIE",   "SPDR S&P Insurance",                 "Insurance"),
     # China
     ("KWEB",  "KraneShares CSI China Internet",     "China Internet"),
+
+    # ── Expanded coverage (added 2026-06-05) ──────────────────────────────────
+    # Semiconductors / Memory
+    ("FTXL",  "First Trust Nasdaq Semiconductor",   "Semiconductors"),
+    ("DRAM",  "Roundhill Memory",                   "Memory"),
+    # AI (broad)
+    ("IGPT",  "Invesco AI & Next Gen Software",     "AI"),
+    ("WTAI",  "WisdomTree Artificial Intelligence", "AI"),
+    ("THNQ",  "ROBO Global Artificial Intelligence","AI"),
+    # Quantum Computing
+    ("QTUM",  "Defiance Quantum",                   "Quantum Computing"),
+    # Space (pure-play)
+    ("ARKX",  "ARK Space & Defense Innovation",     "Space"),
+    ("ROKT",  "SPDR S&P Kensho Final Frontiers",    "Space"),
+    # Clean Energy (broad)
+    ("ICLN",  "iShares Global Clean Energy",        "Clean Energy"),
+    ("PBW",   "Invesco WilderHill Clean Energy",    "Clean Energy"),
+    # Nuclear Energy
+    ("NUKZ",  "Range Nuclear Renaissance",          "Nuclear Energy"),
+    # Lithium & Battery
+    ("BATT",  "Amplify Lithium & Battery Tech",     "Lithium & Battery"),
+    # Oil Services
+    ("OIH",   "VanEck Oil Services",                "Oil Services"),
+    # Pharmaceuticals
+    ("PPH",   "VanEck Pharmaceutical",              "Pharmaceuticals"),
+    ("IHE",   "iShares US Pharmaceuticals",         "Pharmaceuticals"),
+    # Health Care Equipment
+    ("XHE",   "SPDR S&P Health Care Equipment",     "Medical Devices"),
+    # Transportation
+    ("IYT",   "iShares US Transportation",          "Transportation"),
+    ("XTN",   "SPDR S&P Transportation",            "Transportation"),
+    # Retail (broad)
+    ("XRT",   "SPDR S&P Retail",                    "Retail"),
+    # Banks (broad)
+    ("KBE",   "SPDR S&P Bank",                      "Banks"),
+    # Telecom
+    ("IYZ",   "iShares US Telecommunications",      "Telecom"),
+    # Cannabis (global)
+    ("MJ",    "ETFMG Alternative Harvest",          "Cannabis"),
 ]
 
 
@@ -244,14 +283,7 @@ def main():
         if h.get("symbol")
     })
 
-    holding_prices = {}
-    if unique_syms:
-        with ThreadPoolExecutor(max_workers=24) as pool:
-            futs = {pool.submit(fetch_one_holding, sym): sym for sym in unique_syms}
-            for fut in as_completed(futs):
-                sym = futs[fut]
-                _, data = fut.result()
-                holding_prices[sym] = data
+    holding_prices = batch_fetch_holdings(unique_syms)
 
     # Step 2b: RS_STS for each holding
     for sym, hp in holding_prices.items():

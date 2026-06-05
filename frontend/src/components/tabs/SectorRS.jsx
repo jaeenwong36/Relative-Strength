@@ -59,13 +59,6 @@ function rsStsColor(v) {
   return 'text-red-400'
 }
 
-function fmtCooldown(secs) {
-  if (secs <= 0) return ''
-  const m = Math.floor(secs / 60)
-  const s = secs % 60
-  return m > 0 ? `${m}m ${s}s` : `${s}s`
-}
-
 const COLUMNS = [
   { key: 'name',      label: 'Sector',    align: 'left'  },
   { key: 'price',     label: 'Price',     align: 'right' },
@@ -232,38 +225,18 @@ export function SectorRS() {
     setChartState({ symbol, quote: { name, price, changePercent } })
   }, [])
 
-  // Manual refresh state
-  const [manRefreshing,   setManRefreshing]   = useState(false)
-  const [manRefreshMsg,   setManRefreshMsg]   = useState(null)
-  const [manCooldownEnd,  setManCooldownEnd]  = useState(0)
-  const [manCooldownLeft, setManCooldownLeft] = useState(0)
-
-  // Countdown timer
-  useEffect(() => {
-    if (manCooldownEnd <= 0) return
-    const tick = () => {
-      const left = Math.max(0, Math.ceil((manCooldownEnd - Date.now()) / 1000))
-      setManCooldownLeft(left)
-      if (left <= 0) setManCooldownEnd(0)
-    }
-    tick()
-    const id = setInterval(tick, 1000)
-    return () => clearInterval(id)
-  }, [manCooldownEnd])
+  // Manual refresh state — re-pulls the assembled view from the Universe store
+  // (no yfinance, no cooldown).
+  const [manRefreshing, setManRefreshing] = useState(false)
+  const [manRefreshMsg, setManRefreshMsg] = useState(null)
 
   const handleManualRefresh = useCallback(async () => {
-    if (manRefreshing || manCooldownLeft > 0) return
+    if (manRefreshing) return
     setManRefreshing(true)
     setManRefreshMsg(null)
     try {
       const res = await fetch(`${API_BASE}/api/sector-rs/refresh`, { method: 'POST' })
       const body = await res.json().catch(() => ({}))
-
-      if (res.status === 429 && body.retryAfterSecs) {
-        setManCooldownEnd(Date.now() + body.retryAfterSecs * 1000)
-        setManRefreshMsg({ type: 'cooldown' })
-        return
-      }
 
       if (body.data) {
         setData(body.data)
@@ -277,14 +250,13 @@ export function SectorRS() {
           timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
         })
         setManRefreshMsg({ type: 'ok', text: `Updated ${time}` })
-        setManCooldownEnd(Date.now() + 2 * 60 * 1000)
       }
     } catch (err) {
       setManRefreshMsg({ type: 'error', text: err.message })
     } finally {
       setManRefreshing(false)
     }
-  }, [manRefreshing, manCooldownLeft, setData, setLastUpdated])
+  }, [manRefreshing, setData, setLastUpdated])
 
   function toggleSort(col) {
     setSort(s => s.by === col
@@ -317,7 +289,7 @@ export function SectorRS() {
       })
     : null
 
-  const btnDisabled = manRefreshing || manCooldownLeft > 0 || loading
+  const btnDisabled = manRefreshing || loading
 
   return (
     <div className="space-y-4">
@@ -337,19 +309,8 @@ export function SectorRS() {
           {/* Refresh button + status */}
           <div className="flex items-center gap-2">
             {manRefreshMsg && (
-              <span className={`text-xs ${
-                manRefreshMsg.type === 'ok'      ? 'text-emerald-400' :
-                manRefreshMsg.type === 'cooldown' ? 'text-amber-400'   :
-                'text-red-400'
-              }`}>
-                {manRefreshMsg.type === 'ok'       ? `✓ ${manRefreshMsg.text}` :
-                 manRefreshMsg.type === 'cooldown'  ? '⚠ Rate limited'          :
-                 `⚠ ${manRefreshMsg.text}`}
-              </span>
-            )}
-            {manCooldownLeft > 0 && (
-              <span className="text-xs text-gray-600">
-                {fmtCooldown(manCooldownLeft)}
+              <span className={`text-xs ${manRefreshMsg.type === 'ok' ? 'text-emerald-400' : 'text-red-400'}`}>
+                {manRefreshMsg.type === 'ok' ? `✓ ${manRefreshMsg.text}` : `⚠ ${manRefreshMsg.text}`}
               </span>
             )}
             <button

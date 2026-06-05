@@ -1,84 +1,57 @@
 /**
  * themeTrackerService.js
  * ----------------------
- * File-based cache for thematic ETF data.
- * Refreshed manually via POST /api/theme-tracker/refresh.
- * Rate limit: one refresh per 10 minutes.
+ * Assembles the Theme Tracker view from the shared Universe store — NO yfinance,
+ * NO rate limiter. The Universe Data refresh is the single heavy pull: it fetches
+ * every theme-ETF + holding metric and the ETF structure (AUM filter + full,
+ * all-issuer holdings). Here we just shape that into the { themes, holdings }
+ * payload the frontend already expects.
+ *
+ * Note: the view is only as fresh as the last Universe Data refresh, and is empty
+ * until the first refresh writes `structure` into universe.json.
  */
 
-import { fileURLToPath }                          from 'url'
-import { dirname, join }                          from 'path'
-import { readFileSync, writeFileSync, mkdirSync } from 'fs'
-import { runPython }                              from './pythonRunner.js'
-import { checkCooldown, markRefreshed }           from './refreshRateLimiter.js'
+import { getStocksMap, getStructure, getDataFetchedAt } from './universeService.js'
 
-const __dirname  = dirname(fileURLToPath(import.meta.url))
-const SCRIPT     = join(__dirname, '../scripts/fetch_theme_data.py')
-const CACHE_DIR  = join(__dirname, '../cache')
-const CACHE_FILE = join(CACHE_DIR, 'theme_tracker.json')
-const TIMEOUT    = 300_000  // 5 min
+// The per-symbol fields every theme/holding row carries (from the store).
+const METRIC_KEYS = [
+  'price', 'perf1d', 'perf1w', 'perf1m', 'perfYtd',
+  'extension', 'adrPct', 'rsSts', 'sma50', 'atr14Pct',
+]
 
-let cache    = null
-let cacheAt  = 0
-let inflight = null
-
-mkdirSync(CACHE_DIR, { recursive: true })
-
-try {
-  const saved = JSON.parse(readFileSync(CACHE_FILE, 'utf8'))
-  cache       = saved.data
-  cacheAt     = saved.cacheAt ?? 0
-  console.log('[theme-tracker] Loaded cache from disk:', new Date(cacheAt).toLocaleString())
-} catch {
-  console.log('[theme-tracker] No disk cache — use the Refresh button to fetch data')
+function pickMetrics(s) {
+  const o = {}
+  for (const k of METRIC_KEYS) o[k] = s ? (s[k] ?? null) : null
+  return o
 }
 
-async function _doFetch() {
-  let raw
-  try {
-    raw = await runPython(SCRIPT, [], TIMEOUT)
-  } catch (err) {
-    console.error('[theme-tracker] Python run failed:', err.message)
-    return { success: false, error: err.message }
+function assemble() {
+  const stocks    = getStocksMap()
+  const structure = getStructure()
+  if (!structure?.themes) return null
+
+  const themes   = {}
+  const holdings = {}
+  for (const [sym, t] of Object.entries(structure.themes)) {
+    const s = stocks[sym]
+    if (!s || s.price == null) continue        // mirror old output: skip ETFs with no price
+    themes[sym]   = { symbol: sym, name: t.name, theme: t.theme, aum: t.aum, ...pickMetrics(s) }
+    holdings[sym] = (structure.themeHoldings?.[sym] ?? []).map(h => ({
+      symbol: h.symbol, name: h.name, weight: h.weight, ...pickMetrics(stocks[h.symbol]),
+    }))
   }
 
-  try {
-    cache   = { themes: raw.themes, holdings: raw.holdings, fetchedAt: raw.fetchedAt }
-    cacheAt = Date.now()
-    writeFileSync(CACHE_FILE, JSON.stringify({ data: cache, cacheAt }, null, 2))
-    console.log(`[theme-tracker] Cache updated at ${new Date(cacheAt).toLocaleString()}`)
-    return { success: true }
-  } catch (err) {
-    console.error('[theme-tracker] Cache write failed:', err.message)
-    return { success: false, error: err.message }
-  }
-}
-
-function runFetch() {
-  if (inflight) return inflight
-  inflight = _doFetch().finally(() => { inflight = null })
-  return inflight
+  const at = getDataFetchedAt()
+  return { themes, holdings, fetchedAt: at ? new Date(at).toISOString() : null }
 }
 
 export async function getThemeTracker() {
-  if (cache) return { data: cache, fetchedAt: cacheAt, cached: true }
+  const data = assemble()
+  if (data) return { data, fetchedAt: getDataFetchedAt(), cached: true }
   return { data: null, fetchedAt: null, cached: false }
 }
 
 export async function refreshThemeTracker() {
-  const { limited, retryAfterSecs } = checkCooldown()
-  if (limited) {
-    console.log(`[theme-tracker] Rate limited — ${retryAfterSecs}s remaining`)
-    return { rateLimited: true, retryAfterSecs, data: cache, fetchedAt: cacheAt }
-  }
-
-  markRefreshed()
-  console.log('[theme-tracker] Manual refresh triggered')
-  const result = await runFetch()
-
-  return {
-    data:      cache,
-    fetchedAt: cacheAt,
-    error:     result?.success === false ? result.error : null,
-  }
+  // No fetch — just re-shape the current Universe store.
+  return { data: assemble(), fetchedAt: getDataFetchedAt(), error: null }
 }

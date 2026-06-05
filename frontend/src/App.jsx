@@ -8,12 +8,14 @@ import { useState } from 'react'
 import { MacroOverview }     from './components/tabs/MacroOverview'
 import { ThemeTracker }      from './components/tabs/ThemeTracker'
 import { SectorRS }          from './components/tabs/SectorRS'
+import { Universe }          from './components/tabs/Universe'
 import { BreadthIndicators } from './components/tabs/BreadthIndicators'
 import { MySetups }          from './components/tabs/MySetups'
 
 const TABS = [
   { id: 'theme-tracker', label: 'Theme Tracker',     component: ThemeTracker      },
   { id: 'sector-rs',     label: 'Sector Strength',   component: SectorRS          },
+  { id: 'universe',      label: 'Universe',          component: Universe          },
   { id: 'macro-overview',label: 'Macro Overview',    component: MacroOverview     },
   { id: 'breadth',       label: 'Breadth Indicators',component: BreadthIndicators },
   { id: 'my-setups',     label: 'Trade Log',         component: MySetups          },
@@ -23,11 +25,15 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('macro-overview')
   const ActiveComponent = TABS.find((t) => t.id === activeTab)?.component
 
+  // Wide, column-heavy tabs (Universe screener, Trade Log) get a roomier shell.
+  const WIDE_TABS = ['universe', 'my-setups']
+  const shellWidth = WIDE_TABS.includes(activeTab) ? 'max-w-[1800px]' : 'max-w-7xl'
+
   return (
     <div className="min-h-screen bg-gray-900 text-white">
       {/* Sticky header + tab nav */}
       <header className="sticky top-0 z-20 bg-gray-900/95 backdrop-blur-sm border-b border-gray-800">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6">
+        <div className={`${shellWidth} mx-auto px-4 sm:px-6`}>
           {/* Brand bar */}
           <div className="flex items-center justify-between py-3">
             <div className="flex items-center gap-2.5">
@@ -64,7 +70,7 @@ export default function App() {
       </header>
 
       {/* Active tab content */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+      <main className={`${shellWidth} mx-auto px-4 sm:px-6 py-6`}>
         {ActiveComponent && <ActiveComponent />}
       </main>
     </div>

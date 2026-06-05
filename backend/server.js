@@ -23,6 +23,7 @@ import { getMaBreath, setMaBreath, clearMaBreath } from './services/maBreathServ
 import { getSecondaryBreadth, refreshSecondaryBreadth } from './services/secondaryBreadthService.js'
 import { getSectorRS, refreshSectorRS }               from './services/sectorRSService.js'
 import { getThemeTracker, refreshThemeTracker }       from './services/themeTrackerService.js'
+import { getUniverse, refreshUniverseList, refreshUniverseData } from './services/universeService.js'
 import { refreshTradeQuotes }                         from './services/tradeQuoteService.js'
 import { getTrades, setTrades }                       from './services/tradeLogService.js'
 
@@ -183,11 +184,7 @@ app.post('/api/secondary-breadth/refresh', async (req, res) => {
 
 app.post('/api/sector-rs/refresh', async (req, res) => {
   try {
-    const result = await refreshSectorRS()
-    if (result.rateLimited) {
-      return res.status(429).json(result)
-    }
-    res.json(result)
+    res.json(await refreshSectorRS())
   } catch (err) {
     console.error('[sector-rs refresh]', err.message)
     res.status(500).json({ error: err.message })
@@ -206,13 +203,41 @@ app.get('/api/theme-tracker', async (req, res) => {
 
 app.post('/api/theme-tracker/refresh', async (req, res) => {
   try {
-    const result = await refreshThemeTracker()
-    if (result.rateLimited) {
-      return res.status(429).json(result)
-    }
-    res.json(result)
+    res.json(await refreshThemeTracker())
   } catch (err) {
     console.error('[theme-tracker refresh]', err.message)
+    res.status(500).json({ error: err.message })
+  }
+})
+
+// Universe — all US common stocks (~5-6k), OHLCV metrics + volume.
+// Background job: GET returns cache + job status/progress; POST kicks off a
+// non-blocking refresh (isolated from the shared refresh cooldown).
+app.get('/api/universe', (req, res) => {
+  try {
+    res.json(getUniverse())
+  } catch (err) {
+    console.error('[universe]', err.message)
+    res.status(500).json({ error: err.message })
+  }
+})
+
+// LIST refresh — rebuild the ticker universe from NASDAQ Trader files (fast, Yahoo-free)
+app.post('/api/universe/list/refresh', async (req, res) => {
+  try {
+    res.json(await refreshUniverseList())
+  } catch (err) {
+    console.error('[universe list refresh]', err.message)
+    res.status(500).json({ error: err.message })
+  }
+})
+
+// DATA refresh — kick off the background price/metric pull for the cached list
+app.post('/api/universe/data/refresh', (req, res) => {
+  try {
+    res.json(refreshUniverseData())
+  } catch (err) {
+    console.error('[universe data refresh]', err.message)
     res.status(500).json({ error: err.message })
   }
 })
@@ -235,11 +260,7 @@ app.post('/api/trade-log', (req, res) => {
 app.post('/api/trade-quotes/refresh', async (req, res) => {
   try {
     const symbols = Array.isArray(req.body?.symbols) ? req.body.symbols : []
-    const result = await refreshTradeQuotes(symbols)
-    if (result.rateLimited) {
-      return res.status(429).json(result)
-    }
-    res.json(result)
+    res.json(await refreshTradeQuotes(symbols))
   } catch (err) {
     console.error('[trade-quotes refresh]', err.message)
     res.status(500).json({ error: err.message })

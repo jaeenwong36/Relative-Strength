@@ -20,7 +20,7 @@ const SCRIPT     = join(__dirname, '../scripts/fetch_secondary_breadth.py')
 const CACHE_DIR  = join(__dirname, '../cache')
 const CACHE_FILE = join(CACHE_DIR, 'secondary_breadth.json')
 
-const TIMEOUT       = 30_000        // CSV download should be fast
+const TIMEOUT       = 75_000        // up to 3 retries with backoff if Google rate-limits
 const COOLDOWN      = 60_000        // 1 minute between manual refreshes
 const SCHEMA_VER    = 3             // bump when cache shape changes
 
