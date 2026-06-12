@@ -17,7 +17,7 @@ import express from 'express'
 import { getMarketData } from './services/marketDataService.js'
 import { getChartData, VALID_INTERVALS, VALID_PERIODS, VALID_SYMBOL } from './services/chartDataService.js'
 import { getBreadthData } from './services/breadthDataService.js'
-import { getAdvDec, setAdvDec, clearAdvDec } from './services/advDecService.js'
+import { getAdvDec } from './services/advDecService.js'
 import { getNaaim, setNaaim, clearNaaim }     from './services/naaimService.js'
 import { getMaBreath, setMaBreath, clearMaBreath } from './services/maBreathService.js'
 import { getSecondaryBreadth, refreshSecondaryBreadth } from './services/secondaryBreadthService.js'
@@ -88,26 +88,10 @@ app.get('/api/breadth', async (req, res) => {
   }
 })
 
-// Manual Advance/Decline entry — GET returns current stored value (null if not set today)
+// S&P 500 Advance/Decline — auto-computed from the Universe Data store
+// (null until the first Universe Data refresh populates sector holdings)
 app.get('/api/adv-dec', (req, res) => {
   res.json(getAdvDec())
-})
-
-// POST { advancing, declining, unchanged? } → store + return calculated stats
-app.post('/api/adv-dec', (req, res) => {
-  const { advancing, declining, unchanged = 0 } = req.body ?? {}
-  if (!Number.isInteger(advancing) || advancing < 0 ||
-      !Number.isInteger(declining) || declining < 0 ||
-      !Number.isInteger(unchanged) || unchanged < 0) {
-    return res.status(400).json({
-      error: 'advancing, declining, and unchanged must be non-negative integers',
-    })
-  }
-  res.json(setAdvDec({ advancing, declining, unchanged }))
-})
-
-app.post('/api/adv-dec/clear', (req, res) => {
-  res.json(clearAdvDec())
 })
 
 // MA breadth — manually entered S5FD/S5TW/S5FI/S5TH values

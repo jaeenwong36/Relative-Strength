@@ -4,12 +4,13 @@
  * Layout (top → bottom):
  *   Row 1 (2-col lg): Fear & Greed bar  |  NAAIM Exposure bar
  *   Row 2 (full):     % Above Moving Averages (4 bars, 50-stock sample)
- *   Row 3 (full):     Advance / Decline (manual input — resets 4 PM ET)
+ *   Row 3 (full):     Advance / Decline — auto-computed from Universe Data
  *
  * Data sources:
- *   /api/breadth       — CNN Fear & Greed + NAAIM + MA breadth  (Python, 15-min cache)
- *   GET /api/adv-dec   — manually entered A/D data (null until user posts)
- *   POST /api/adv-dec  — { advancing, declining, unchanged? }
+ *   /api/breadth     — CNN Fear & Greed + NAAIM + MA breadth  (Python, 15-min cache)
+ *   GET /api/adv-dec — S&P 500 advance/decline derived from the Universe Data
+ *                      store (union of sector-ETF holdings + perf1d); null
+ *                      until the first Universe Data refresh.
  */
 import { useState, useEffect, useCallback } from 'react'
 import { useBreadthData } from '../../hooks/useBreadthData'
@@ -852,147 +853,55 @@ function MaBreathCard() {
   )
 }
 
-// ── 5. Advance / Decline — manual input ──────────────────────────────────────
+// ── 5. Advance / Decline — auto from Universe Data ──────────────────────────
 
 function AdvDecCard() {
-  const [advDec,         setAdvDec]         = useState(null)
-  const [adLoading,      setAdLoading]      = useState(true)
-  const [advancingInput, setAdvancingInput] = useState('')
-  const [decliningInput, setDecliningInput] = useState('')
-  const [editing,        setEditing]        = useState(false)
-  const [submitError,    setSubmitError]    = useState(null)
-  const [submitting,     setSubmitting]     = useState(false)
-  const [clearing,       setClearing]       = useState(false)
+  const [advDec,    setAdvDec]    = useState(null)
+  const [adLoading, setAdLoading] = useState(true)
+  const [adError,   setAdError]   = useState(null)
+  const [reloading, setReloading] = useState(false)
 
-  useEffect(() => {
-    fetch(`${API_BASE}/api/adv-dec`)
-      .then(r => r.json())
-      .then(data => { setAdvDec(data); setAdLoading(false) })
-      .catch(() => setAdLoading(false))
+  const load = useCallback(async () => {
+    setAdError(null)
+    try {
+      const res = await fetch(`${API_BASE}/api/adv-dec`)
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'Server error')
+      setAdvDec(await res.json())
+    } catch (err) {
+      setAdError(err.message)
+    } finally {
+      setAdLoading(false)
+      setReloading(false)
+    }
   }, [])
 
-  function resetInputs() {
-    setAdvancingInput('')
-    setDecliningInput('')
-    setSubmitError(null)
-  }
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { load() }, [load])
 
-  async function handleSubmit() {
-    const adv = parseInt(advancingInput.replace(/,/g, ''), 10)
-    const dec = parseInt(decliningInput.replace(/,/g, ''), 10)
-    if (isNaN(adv) || adv < 0) { setSubmitError('Advancing must be a positive number'); return }
-    if (isNaN(dec) || dec < 0) { setSubmitError('Declining must be a positive number'); return }
-    setSubmitting(true)
-    setSubmitError(null)
-    try {
-      const res = await fetch(`${API_BASE}/api/adv-dec`, {
-        method:  'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify({ advancing: adv, declining: dec, unchanged: 0 }),
-      })
-      if (!res.ok) throw new Error((await res.json()).error ?? 'Server error')
-      setAdvDec(await res.json())
-      resetInputs()
-      setEditing(false)
-    } catch (err) {
-      setSubmitError(err.message)
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
-  async function handleClear() {
-    setClearing(true)
-    setSubmitError(null)
-    try {
-      const res = await fetch(`${API_BASE}/api/adv-dec/clear`, { method: 'POST' })
-      if (!res.ok) throw new Error((await res.json()).error ?? 'Server error')
-      setAdvDec(await res.json())
-      resetInputs()
-      setEditing(false)
-    } catch (err) {
-      setSubmitError(err.message)
-    } finally {
-      setClearing(false)
-    }
-  }
-
-  const showInput = !advDec || editing
-  const inputComplete = advancingInput.trim() !== '' && decliningInput.trim() !== ''
+  const handleRefresh = useCallback(() => {
+    setReloading(true)
+    load()
+  }, [load])
 
   if (adLoading) {
     return (
-      <MetricCard title="Advance / Decline" subtitle="Manual entry · resets 4 PM ET">
+      <MetricCard title="Advance / Decline" subtitle="S&P 500 · from Universe Data">
         <div className="h-20 bg-gray-700 rounded animate-pulse" />
       </MetricCard>
     )
   }
 
-  if (showInput) {
+  if (adError || !advDec) {
     return (
-      <MetricCard
-        title="Advance / Decline"
-        subtitle="Enter today's NYSE or S&P 500 advancing/declining counts · resets 4 PM ET"
-      >
-        <div className="flex items-center gap-3">
-          <div className="flex flex-col gap-1">
-            <label className="text-[10px] text-emerald-600 font-semibold uppercase tracking-wide">Advancing</label>
-            <input
-              type="number" min="0" step="1"
-              value={advancingInput}
-              onChange={e => { setAdvancingInput(e.target.value); setSubmitError(null) }}
-              onKeyDown={e => e.key === 'Enter' && handleSubmit()}
-              placeholder="e.g. 2350"
-              autoFocus={editing || !advDec}
-              className="w-32 bg-gray-900 border border-emerald-900 rounded-lg px-3 py-2.5 text-sm text-emerald-300 placeholder-gray-600 focus:outline-none focus:border-emerald-600 font-mono text-right"
-            />
-          </div>
-          <span className="text-gray-700 text-xl font-extralight mt-5">vs</span>
-          <div className="flex flex-col gap-1">
-            <label className="text-[10px] text-red-600 font-semibold uppercase tracking-wide">Declining</label>
-            <input
-              type="number" min="0" step="1"
-              value={decliningInput}
-              onChange={e => { setDecliningInput(e.target.value); setSubmitError(null) }}
-              onKeyDown={e => e.key === 'Enter' && handleSubmit()}
-              placeholder="e.g. 1150"
-              className="w-32 bg-gray-900 border border-red-900 rounded-lg px-3 py-2.5 text-sm text-red-300 placeholder-gray-600 focus:outline-none focus:border-red-700 font-mono text-right"
-            />
-          </div>
-        </div>
-        {submitError && <p className="text-xs text-red-400 mt-1.5">{submitError}</p>}
-        <div className="flex gap-2 mt-3">
-          <button
-            onClick={handleSubmit}
-            disabled={submitting || !inputComplete}
-            className="px-4 py-1.5 bg-blue-700 hover:bg-blue-600 disabled:opacity-40 rounded text-xs text-white transition-colors"
-          >
-            {submitting ? 'Saving…' : 'Save'}
-          </button>
-          {advDec && (
-            <button
-              onClick={() => { setEditing(false); resetInputs() }}
-              className="px-4 py-1.5 bg-gray-700 hover:bg-gray-600 rounded text-xs text-gray-300 transition-colors"
-            >
-              Cancel
-            </button>
-          )}
-          {advDec && (
-            <button
-              onClick={handleClear}
-              disabled={clearing}
-              className="px-4 py-1.5 bg-red-950 hover:bg-red-900 disabled:opacity-40 rounded text-xs text-red-300 border border-red-900 transition-colors"
-            >
-              {clearing ? 'Clearing…' : 'Clear'}
-            </button>
-          )}
-        </div>
+      <MetricCard title="Advance / Decline" subtitle="S&P 500 · from Universe Data">
+        <p className="text-xs text-gray-600">
+          {adError ?? 'No data yet — run a Universe Data refresh on the Universe tab to populate.'}
+        </p>
       </MetricCard>
     )
   }
 
-  // ── Display stored A/D data ──────────────────────────────────────────────
-  const { advancing, declining, unchanged = 0, total, ratio, pctAdvancing, updatedAt } = advDec
+  const { advancing, declining, unchanged = 0, total, universeCount, ratio, pctAdvancing, updatedAt } = advDec
   const advPct  = total > 0 ? (advancing / total) * 100 : 0
   const decPct  = total > 0 ? (declining / total) * 100 : 0
   const unchPct = total > 0 ? (unchanged  / total) * 100 : 0
@@ -1001,7 +910,7 @@ function AdvDecCard() {
   return (
     <MetricCard
       title="Advance / Decline"
-      subtitle="NYSE or S&P 500 · manually entered · resets 4 PM ET"
+      subtitle={`S&P 500 (${universeCount} stocks, ${total} with data) · from Universe Data`}
     >
       {/* Counts row */}
       <div className="flex items-center gap-5 mb-4">
@@ -1044,15 +953,15 @@ function AdvDecCard() {
         <div className="ml-auto flex items-center gap-3 text-[10px]">
           <span className="text-gray-700">
             {updatedAt
-              ? new Date(updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+              ? `as of ${new Date(updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
               : '-'}
           </span>
           <button
-            onClick={handleClear}
-            disabled={clearing}
-            className="text-red-700 hover:text-red-400 disabled:opacity-40 transition-colors"
+            onClick={handleRefresh}
+            disabled={reloading}
+            className="text-gray-700 hover:text-gray-400 disabled:opacity-40 transition-colors"
           >
-            Clear
+            {reloading ? 'Refreshing…' : 'Refresh'}
           </button>
         </div>
       </div>

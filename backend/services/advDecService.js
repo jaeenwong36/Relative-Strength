@@ -1,83 +1,58 @@
 /**
  * advDecService.js
  * ----------------
- * File-backed store for manually-entered Advance/Decline data.
+ * Automated S&P 500 Advance/Decline — derived entirely from the Universe Data
+ * store, no separate fetch or manual entry.
  *
- * Users POST { advancing, declining, unchanged? } to /api/adv-dec.
- * The service calculates ratio + percentages and stores the result.
+ * The S&P 500 "universe" is the union of holdings across the 11 SPDR sector
+ * ETFs (structure.sectorHoldings, built by the Universe Data refresh — see
+ * sectorRSService.js for the same source). Each member's perf1d (1-day %
+ * change, from getStocksMap()) buckets it as advancing / declining /
+ * unchanged.
  *
- * A node-cron job resets the store at 4:00 PM ET, Monday-Friday
- * (NYSE market close), so the UI prompts for fresh data each day.
+ * Returns null until the first Universe Data refresh has populated
+ * structure.sectorHoldings.
  */
 
-import cron from 'node-cron'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-
-const __dirname  = dirname(fileURLToPath(import.meta.url))
-const CACHE_DIR  = join(__dirname, '../cache')
-const CACHE_FILE = join(CACHE_DIR, 'adv_dec.json')
-
-let stored = null
-
-try {
-  if (existsSync(CACHE_FILE)) {
-    stored = JSON.parse(readFileSync(CACHE_FILE, 'utf8'))
-    console.log('[adv-dec] Loaded cache from disk:', stored?.updatedAt ?? 'empty')
-  }
-} catch (err) {
-  console.error('[adv-dec] Cache load failed:', err.message)
-}
-
-function persist() {
-  try {
-    mkdirSync(CACHE_DIR, { recursive: true })
-    writeFileSync(CACHE_FILE, JSON.stringify(stored, null, 2))
-  } catch (err) {
-    console.error('[adv-dec] Cache write failed:', err.message)
-  }
-}
-
-// Daily reset at 4 PM ET, Mon-Fri.
-cron.schedule('0 16 * * 1-5', () => {
-  stored = null
-  persist()
-  console.log('[adv-dec] Daily reset at 4:00 PM ET')
-}, { timezone: 'America/New_York' })
+import { getStocksMap, getStructure, getDataFetchedAt } from './universeService.js'
 
 /**
- * Returns the current stored A/D data, or null if not set today.
+ * Returns the current S&P 500 advance/decline breakdown, or null if the
+ * Universe Data store doesn't have sector holdings yet.
  */
 export function getAdvDec() {
-  return stored
-}
+  const structure = getStructure()
+  if (!structure?.sectorHoldings) return null
 
-/**
- * Stores new A/D counts and calculates derived stats.
- *
- * @param {{ advancing: number, declining: number, unchanged?: number }}
- * @returns the stored record
- */
-export function setAdvDec({ advancing, declining, unchanged = 0 }) {
-  const total = advancing + declining + unchanged
-  stored = {
+  const symbols = new Set()
+  for (const holdings of Object.values(structure.sectorHoldings)) {
+    for (const h of holdings) if (h.symbol) symbols.add(h.symbol)
+  }
+  if (symbols.size === 0) return null
+
+  const stocks = getStocksMap()
+  let advancing = 0, declining = 0, unchanged = 0, total = 0
+  for (const sym of symbols) {
+    const perf1d = stocks[sym]?.perf1d
+    if (perf1d == null) continue
+    total++
+    if (perf1d > 0)      advancing++
+    else if (perf1d < 0) declining++
+    else                 unchanged++
+  }
+  if (total === 0) return null
+
+  const fetchedAt = getDataFetchedAt()
+  return {
     advancing,
     declining,
     unchanged,
     total,
+    universeCount: symbols.size,
     ratio:        declining > 0 ? +(advancing / declining).toFixed(2) : null,
-    pctAdvancing: total > 0 ? +(advancing / total * 100).toFixed(1) : null,
-    pctDeclining: total > 0 ? +(declining / total * 100).toFixed(1) : null,
-    pctUnchanged: total > 0 ? +(unchanged  / total * 100).toFixed(1) : null,
-    updatedAt:    new Date().toISOString(),
+    pctAdvancing: +(advancing / total * 100).toFixed(1),
+    pctDeclining: +(declining / total * 100).toFixed(1),
+    pctUnchanged: +(unchanged / total * 100).toFixed(1),
+    updatedAt:    fetchedAt ? new Date(fetchedAt).toISOString() : null,
   }
-  persist()
-  return stored
-}
-
-export function clearAdvDec() {
-  stored = null
-  persist()
-  return stored
 }
