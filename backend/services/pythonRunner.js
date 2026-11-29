@@ -9,10 +9,19 @@
  * Default: 'python' on Windows, 'python3' on Mac/Linux.
  */
 
-import { spawn } from 'child_process'
+import { spawn }    from 'child_process'
+import { existsSync } from 'fs'
+import { fileURLToPath } from 'url'
+import { dirname, join } from 'path'
+
+const _dir = dirname(fileURLToPath(import.meta.url))
+// Resolve the .venv Python three levels up from services/ → Market Data/.venv
+const _venvPy = process.platform === 'win32'
+  ? join(_dir, '../../../.venv/Scripts/python.exe')
+  : join(_dir, '../../../.venv/bin/python')
 
 const PYTHON = process.env.PYTHON_CMD
-  ?? (process.platform === 'win32' ? 'python' : 'python3')
+  ?? (existsSync(_venvPy) ? _venvPy : (process.platform === 'win32' ? 'python' : 'python3'))
 
 /**
  * @param {string}   scriptPath  Absolute path to the .py file

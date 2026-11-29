@@ -1,0 +1,182 @@
+{
+  "MRVL": {
+    "bars": 251,
+    "first_date": "2025-06-20",
+    "last_date": "2026-06-18",
+    "last_close": 310.58,
+    "hi52": 329.88,
+    "lo52": 61.44,
+    "pct_off_hi": -5.85
+  },
+  "DDOG": {
+    "bars": 251,
+    "first_date": "2025-06-20",
+    "last_date": "2026-06-18",
+    "last_close": 223.0,
+    "hi52": 278.7,
+    "lo52": 98.01,
+    "pct_off_hi": -19.99
+  },
+  "ARM": {
+    "bars": 251,
+    "first_date": "2025-06-20",
+    "last_date": "2026-06-18",
+    "last_close": 439.46,
+    "hi52": 452.7,
+    "lo52": 100.02,
+    "pct_off_hi": -2.92
+  },
+  "FROG": {
+    "bars": 251,
+    "first_date": "2025-06-20",
+    "last_date": "2026-06-18",
+    "last_close": 82.72,
+    "hi52": 89.16,
+    "lo52": 34.05,
+    "pct_off_hi": -7.22
+  },
+  "AKAM": {
+    "bars": 251,
+    "first_date": "2025-06-20",
+    "last_date": "2026-06-18",
+    "last_close": 124.91,
+    "hi52": 165.45,
+    "lo52": 69.78,
+    "pct_off_hi": -24.5
+  },
+  "DOCU": {
+    "bars": 251,
+    "first_date": "2025-06-20",
+    "last_date": "2026-06-18",
+    "last_close": 43.47,
+    "hi52": 86.65,
+    "lo52": 40.16,
+    "pct_off_hi": -49.83
+  },
+  "SCCO": {
+    "bars": 251,
+    "first_date": "2025-06-20",
+    "last_date": "2026-06-18",
+    "last_close": 192.93,
+    "hi52": 221.67,
+    "lo52": 85.61,
+    "pct_off_hi": -12.97
+  },
+  "TSLL": {
+    "bars": 251,
+    "first_date": "2025-06-20",
+    "last_date": "2026-06-18",
+    "last_close": 13.16,
+    "hi52": 23.74,
+    "lo52": 9.6,
+    "pct_off_hi": -44.57
+  },
+  "IREN": {
+    "bars": 251,
+    "first_date": "2025-06-20",
+    "last_date": "2026-06-18",
+    "last_close": 59.96,
+    "hi52": 76.87,
+    "lo52": 9.82,
+    "pct_off_hi": -22.0
+  },
+  "RKLX": {
+    "bars": 251,
+    "first_date": "2025-06-20",
+    "last_date": "2026-06-18",
+    "last_close": 52.45,
+    "hi52": 114.83,
+    "lo52": 12.04,
+    "pct_off_hi": -54.32
+  },
+  "CRCL": {
+    "bars": 251,
+    "first_date": "2025-06-20",
+    "last_date": "2026-06-18",
+    "last_close": 80.23,
+    "hi52": 298.99,
+    "lo52": 49.9,
+    "pct_off_hi": -73.17
+  },
+  "MP": {
+    "bars": 251,
+    "first_date": "2025-06-20",
+    "last_date": "2026-06-18",
+    "last_close": 60.88,
+    "hi52": 100.25,
+    "lo52": 29.58,
+    "pct_off_hi": -39.27
+  },
+  "NBIL": {
+    "bars": 176,
+    "first_date": "2025-10-07",
+    "last_date": "2026-06-18",
+    "last_close": 63.09,
+    "hi52": 68.0,
+    "lo52": 6.37,
+    "pct_off_hi": -7.22
+  },
+  "AEHR": {
+    "bars": 251,
+    "first_date": "2025-06-20",
+    "last_date": "2026-06-18",
+    "last_close": 115.3,
+    "hi52": 126.62,
+    "lo52": 10.89,
+    "pct_off_hi": -8.94
+  },
+  "PLTZ": {
+    "bars": 251,
+    "first_date": "2025-06-20",
+    "last_date": "2026-06-18",
+    "last_close": 30.94,
+    "hi52": 64.96,
+    "lo52": 19.91,
+    "pct_off_hi": -52.37
+  },
+  "USAR": {
+    "bars": 251,
+    "first_date": "2025-06-20",
+    "last_date": "2026-06-18",
+    "last_close": 24.64,
+    "hi52": 43.98,
+    "lo52": 9.32,
+    "pct_off_hi": -43.97
+  },
+  "AAOI": {
+    "bars": 251,
+    "first_date": "2025-06-20",
+    "last_date": "2026-06-18",
+    "last_close": 161.85,
+    "hi52": 233.67,
+    "lo52": 18.5,
+    "pct_off_hi": -30.74
+  },
+  "DOCN": {
+    "bars": 251,
+    "first_date": "2025-06-20",
+    "last_date": "2026-06-18",
+    "last_close": 173.27,
+    "hi52": 187.5,
+    "lo52": 25.56,
+    "pct_off_hi": -7.59
+  },
+  "DELL": {
+    "bars": 251,
+    "first_date": "2025-06-20",
+    "last_date": "2026-06-18",
+    "last_close": 409.5,
+    "hi52": 469.47,
+    "lo52": 110.22,
+    "pct_off_hi": -12.77
+  },
+  "SNDK": {
+    "bars": 251,
+    "first_date": "2025-06-20",
+    "last_date": "2026-06-18",
+    "last_close": 2184.75,
+    "hi52": 2191.69,
+    "lo52": 40.1,
+    "pct_off_hi": -0.32
+  }
+}

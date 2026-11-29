@@ -143,6 +143,7 @@ def main():
     fallbacks = YF_SYMBOL_FALLBACKS.get(symbol, [])
 
     hist = None
+    last_err = None
     for candidate in [yf_sym] + fallbacks:
         try:
             t = yf.Ticker(candidate)
@@ -150,14 +151,17 @@ def main():
             if h is not None and not h.empty:
                 hist = h
                 break
-        except Exception:
+        except Exception as exc:
+            last_err = exc
             continue
 
     if hist is None:
-        sys.stderr.write(f"No data returned for {symbol}\n")
-        sys.stdout.write("[]")
-        sys.stdout.flush()
-        return
+        # Exit non-zero so the service treats this as a failure (serving stale
+        # candles if it has them) instead of caching an empty array for the
+        # whole TTL — a transient Yahoo error must not poison the cache.
+        detail = f" ({last_err})" if last_err else ""
+        sys.stderr.write(f"No data returned for {symbol}{detail}\n")
+        sys.exit(1)
 
     # Resample 1-hour bars → 4-hour bars when requested
     if cfg["resample"]:

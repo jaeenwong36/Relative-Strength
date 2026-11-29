@@ -16,7 +16,7 @@ import { getStocksMap, getStructure, getDataFetchedAt } from './universeService.
 // The per-symbol fields every theme/holding row carries (from the store).
 const METRIC_KEYS = [
   'price', 'perf1d', 'perf1w', 'perf1m', 'perfYtd',
-  'extension', 'adrPct', 'rsSts', 'sma50', 'atr14Pct',
+  'extension', 'adrPct', 'rsSts', 'rsThrust', 'rs1m', 'sma50', 'atr14Pct', 'rsRatio22',
 ]
 
 function pickMetrics(s) {

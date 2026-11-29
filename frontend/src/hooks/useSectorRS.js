@@ -11,6 +11,7 @@
  */
 
 import { useState, useEffect, useCallback } from 'react'
+import { useOnActivate } from '../lib/tabActivity'
 
 const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:3000'
 
@@ -41,6 +42,7 @@ export function useSectorRS() {
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { refresh() }, [refresh])
+  useOnActivate(refresh)   // re-read the cached view when the tab is switched back to
 
   return { data, setData, loading, error, lastUpdated, setLastUpdated, refresh }
 }

@@ -1,8 +1,9 @@
 """
 fetch_universe_data.py
 ----------------------
-Fetches price + 1D/1W/1M/YTD + Extension / ADR% / RS_STS / 50SMA / ATR%, plus
-average volume and dollar volume, for a list of US common stocks (~5-6k names).
+Fetches price + 1D/1W/1M/YTD + Extension / ADR% / RS_STS / 5/20/50/200 SMA /
+ATR%, plus average volume and dollar volume, for a list of US common stocks
+(~5-6k names).
 
 The ticker list is *not* built here — it comes from fetch_universe_list.py and is
 passed in via `--list <path>` (a JSON file holding {symbols:[...]} or the
@@ -20,7 +21,8 @@ stderr so the Node background runner can report live progress.
 
 This is the dashboard's single heavy yfinance pull: it fetches metrics for the
 UNION of (a) the >=$800M stock list, (b) every Sector + Theme ETF, (c) their
-holdings (sector = full SSGA list, theme = top-10), and (d) the trade-log
+holdings (full lists from issuer daily files — SSGA/Global X/ARK — else
+yfinance top-10; see holdings_sources.py), and (d) the trade-log
 symbols, and also builds the ETF "structure" (sector/theme membership + AUM).
 Theme Tracker, Sector Strength and Trade Log then assemble their views from this
 one store with no yfinance calls. Price + 1D% come from a live bulk-quote overlay
@@ -31,7 +33,8 @@ Output (stdout JSON):
     stocks: {                       # metrics for EVERY symbol in the union
       AAPL: { symbol, name, exchange, marketCap, sector, industry, price,
               perf1d, perf1w, perf1m, perfYtd, extension, adrPct, rsSts,
-              sma50, atr14Pct, avgVol, dollarVol }, ...
+              rsThrust, rs1m, sma5, sma20, sma50, sma200, atr14Pct, avgVol,
+              dollarVol }, ...
     },
     structure: {
       sectors:        { XLK: {name}, ... },           # incl. SPY
@@ -49,9 +52,16 @@ CLI:
     --list PATH    ticker universe JSON (from fetch_universe_list.py)
     --trades PATH  trade_log.json — adds trade symbols to the union
     --limit N      small smoke test: first N stocks + a handful of ETFs
+
+  python fetch_universe_data.py --quick --cache PATH
+    QUICK mode: no history pull. Loads an existing universe.json, overlays the
+    live bulk quotes (price / 1D%, plus 1W/1M/YTD/extension recomputed against
+    the stored daily bases) and re-emits the same shape. ~40 quote requests
+    total (~30 s) — safe to run intraday between full pulls.
 """
 
 import json
+import re
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -67,6 +77,9 @@ from fetch_sector_data import (
     calc_adr_pct,
     calc_extension,
     compute_rs_sts,
+    compute_rs_thrust,
+    rs_ratio_shape,
+    rank_relative_1m,
     fetch_one_etf,
     fetch_ssga_holdings,
     fetch_holdings_for_etf,
@@ -74,9 +87,11 @@ from fetch_sector_data import (
 )
 from fetch_theme_data import THEME_ETFS, get_aum, MIN_AUM
 from fetch_universe_list import build_universe
+from holdings_sources import fetch_issuer_holdings
 
-# Theme Tracker shows the top-N holdings per ETF (yfinance/SSGA, weight-sorted).
-HOLDINGS_PER_ETF = 10
+# Theme holdings: full issuer lists where a public file exists (Global X, ARK,
+# SPDR via SSGA), yfinance top-10 otherwise. Weight-sorted, safety-capped.
+MAX_THEME_HOLDINGS = 500
 
 
 # ── Universe input ────────────────────────────────────────────────────────────
@@ -126,7 +141,8 @@ def _resolve_universe(argv):
 def _empty_universe():
     return {
         "price": None, "perf1d": None, "perf1w": None, "perf1m": None, "perfYtd": None,
-        "extension": None, "adrPct": None, "sma50": None, "atr14Pct": None,
+        "extension": None, "adrPct": None,
+        "sma5": None, "sma20": None, "sma50": None, "sma200": None, "atr14Pct": None,
         "avgVol": None, "dollarVol": None, "_closes22": None,
         "_prevClose": None, "_weekAgo": None, "_monthAgo": None, "_ytdStart": None,
     }
@@ -140,7 +156,10 @@ def _universe_metrics(closes, highs, lows, volumes):
     week_ago   = safe_float(closes.iloc[max(0, n - 6)])
     month_ago  = safe_float(closes.iloc[max(0, n - 22)])
     ytd_start  = find_ytd_open(closes)
-    sma50      = safe_float(closes.iloc[-50:].mean()) if n >= 50 else safe_float(closes.mean())
+    sma5       = safe_float(closes.iloc[-5:].mean())   if n >= 5   else safe_float(closes.mean())
+    sma20      = safe_float(closes.iloc[-20:].mean())  if n >= 20  else safe_float(closes.mean())
+    sma50      = safe_float(closes.iloc[-50:].mean())  if n >= 50  else safe_float(closes.mean())
+    sma200     = safe_float(closes.iloc[-200:].mean()) if n >= 200 else safe_float(closes.mean())
     atr14_pct  = calc_atr14_pct(list(highs.values), list(lows.values), list(closes.values), price)
     adr_pct    = calc_adr_pct(list(highs.values), list(lows.values))
     extension  = calc_extension(price, sma50, atr14_pct)
@@ -157,7 +176,10 @@ def _universe_metrics(closes, highs, lows, volumes):
         "perfYtd":   perf_pct(price, ytd_start),
         "extension": safe_float(extension, 2),
         "adrPct":    safe_float(adr_pct, 2),
+        "sma5":      safe_float(sma5, 2),
+        "sma20":     safe_float(sma20, 2),
         "sma50":     safe_float(sma50, 2),
+        "sma200":    safe_float(sma200, 2),
         "atr14Pct":  safe_float(atr14_pct, 2),
         "avgVol":    avg_vol,
         "dollarVol": dollar_vol,
@@ -179,9 +201,11 @@ def _overlay_live(m, q):
     price = q["price"]
     m["price"]   = price
     m["perf1d"]  = q["perf1d"] if q.get("perf1d") is not None else perf_pct(price, q.get("prevClose") or m.get("_prevClose"))
-    m["perf1w"]  = perf_pct(price, m.get("_weekAgo"))
-    m["perf1m"]  = perf_pct(price, m.get("_monthAgo"))
-    m["perfYtd"] = perf_pct(price, m.get("_ytdStart"))
+    # Only recompute a perf when its base exists — a --quick run over a cache
+    # written before the bases were persisted keeps its daily-derived values.
+    if m.get("_weekAgo")  is not None: m["perf1w"]  = perf_pct(price, m["_weekAgo"])
+    if m.get("_monthAgo") is not None: m["perf1m"]  = perf_pct(price, m["_monthAgo"])
+    if m.get("_ytdStart") is not None: m["perfYtd"] = perf_pct(price, m["_ytdStart"])
     m["extension"] = safe_float(calc_extension(price, m.get("sma50"), m.get("atr14Pct")), 2)
     if m.get("avgVol") is not None:
         m["dollarVol"] = safe_float(m["avgVol"] * price, 0)
@@ -356,13 +380,18 @@ def build_structure(theme_etfs, sector_items):
         themes[sym] = {"name": name, "theme": theme, "aum": aum}
         survivors.append((sym, name))
 
+    def _theme_holdings_for(sym):
+        """Issuer full list first (Global X / ARK); otherwise the existing chain
+        (SSGA full for SPDR funds -> yfinance top-10 -> hardcoded)."""
+        return fetch_issuer_holdings(sym) or fetch_holdings_for_etf(sym) or []
+
     theme_holdings = {}
     with ThreadPoolExecutor(max_workers=12) as pool:
-        th_futs = {pool.submit(fetch_holdings_for_etf, sym): sym for sym, _ in survivors}
+        th_futs = {pool.submit(_theme_holdings_for, sym): sym for sym, _ in survivors}
         for fut in as_completed(th_futs):
             sym = th_futs[fut]
             try:
-                theme_holdings[sym] = (fut.result() or [])[:HOLDINGS_PER_ETF]
+                theme_holdings[sym] = (fut.result() or [])[:MAX_THEME_HOLDINGS]
             except Exception as exc:
                 print(f"[structure theme-holdings {sym}] {exc}", file=sys.stderr)
                 theme_holdings[sym] = []
@@ -377,6 +406,67 @@ def build_structure(theme_etfs, sector_items):
     }
 
 
+# ── Ranking ───────────────────────────────────────────────────────────────────
+
+def _apply_1m_ranks(stocks, structure):
+    """1M-RS: cross-sectional percentile rank of 1-month performance relative
+    to SPY. Default pass ranks every symbol against the whole union (right for
+    individual stocks on the Universe tab). Sector and theme ETFs are then
+    re-ranked against just their own peer group, so Sector Strength / Theme
+    Tracker show "this sector/theme vs other sectors/themes" rather than "vs
+    the entire stock market"."""
+    spy_perf1m = (stocks.get("SPY") or {}).get("perf1m")
+    rank_relative_1m(list(stocks.values()), spy_perf1m)
+    if not structure:
+        return
+    sector_syms = [s for s in (structure.get("sectors") or {}) if s != "SPY" and s in stocks]
+    rank_relative_1m([stocks[s] for s in sector_syms], spy_perf1m)
+    theme_syms = [s for s in (structure.get("themes") or {}) if s in stocks]
+    rank_relative_1m([stocks[s] for s in theme_syms], spy_perf1m)
+
+
+# ── Quick mode (live-quote overlay only) ──────────────────────────────────────
+
+def _quick_refresh(argv):
+    """--quick: overlay live bulk quotes on an existing universe.json — updates
+    price / 1D% everywhere, and recomputes 1W/1M/YTD/extension/dollarVol where
+    the daily bases exist (caches written after 2026-09 have them). No history
+    pull, so SMAs / ATR% / ADR% / RS_STS keep their last full-pull values."""
+    try:
+        path = argv[argv.index("--cache") + 1]
+        with open(path, "r", encoding="utf-8") as f:
+            obj = json.load(f)
+    except (IndexError, OSError, ValueError) as exc:
+        print(f"[universe-quick] cache unreadable ({exc}) — run a full Data refresh first", file=sys.stderr)
+        sys.exit(1)
+
+    payload   = obj.get("data", obj) if isinstance(obj, dict) else {}
+    stocks    = (payload or {}).get("stocks") or {}
+    structure = (payload or {}).get("structure")
+    if not stocks:
+        print("[universe-quick] cache has no stocks — run a full Data refresh first", file=sys.stderr)
+        sys.exit(1)
+
+    syms = list(stocks.keys())
+    print(f"[universe-quick] overlaying live quotes on {len(syms)} cached symbols", file=sys.stderr)
+    quotes = fetch_live_quotes(syms)
+    if not quotes:
+        print("[universe-quick] no live quotes returned — leaving cache untouched", file=sys.stderr)
+        sys.exit(1)
+
+    for sym, st in stocks.items():
+        _overlay_live(st, quotes.get(sym))
+    _apply_1m_ranks(stocks, structure)
+
+    sys.stdout.write(json.dumps({
+        "stocks":    stocks,
+        "structure": structure,
+        "count":     len(stocks),
+        "fetchedAt": datetime.now(timezone.utc).isoformat(),
+    }))
+    sys.stdout.flush()
+
+
 # ── Main ──────────────────────────────────────────────────────────────────────
 
 def _parse_limit(argv):
@@ -389,7 +479,9 @@ def _parse_limit(argv):
 
 
 def main():
-    argv  = sys.argv[1:]
+    argv = sys.argv[1:]
+    if "--quick" in argv:
+        return _quick_refresh(argv)
     limit = _parse_limit(argv)
 
     # 1. >=$800M stock list (the Universe-tab membership)
@@ -420,11 +512,16 @@ def main():
         add_name(sym, s["name"])
     for sym, t in structure["themes"].items():
         add_name(sym, t["name"])
+    # Only US-fetchable holding symbols join the metrics union. Foreign listings
+    # ('CCO CN', '700 HK') stay in the structure for the holdings modal (name +
+    # weight) but would only waste chunks / fail in the yfinance batch.
+    fetchable = re.compile(r"[A-Z0-9]{1,6}([.\-][A-Z0-9]{1,3})?$")
     for hmap in (structure["sectorHoldings"], structure["themeHoldings"]):
         for items in hmap.values():
             for h in items:
-                if h.get("symbol"):
-                    add_name(h["symbol"], h.get("name") or h["symbol"])
+                sym = h.get("symbol") or ""
+                if sym and fetchable.fullmatch(sym):
+                    add_name(sym, h.get("name") or sym)
     for s in trade_syms:
         add_name(s, s)
     add_name("SPY", "S&P 500 ETF")
@@ -444,16 +541,20 @@ def main():
     print("[universe-data] live-quote overlay...", file=sys.stderr)
     quotes = fetch_live_quotes(union)
 
-    # 6. RS_STS for everything against SPY.
+    # 6. RS_STS / RS Thrust for everything against SPY.
     spy_closes = (metrics.get("SPY") or {}).get("_closes22")
 
     stocks = {}
     for sym in union:
         m = dict(metrics.get(sym) or _empty_universe())
         m["rsSts"] = compute_rs_sts(m.get("_closes22"), spy_closes)
+        m["rsThrust"] = compute_rs_thrust(m.get("_closes22"), spy_closes)
+        m["rsRatio22"] = rs_ratio_shape(m.get("_closes22"), spy_closes)
         _overlay_live(m, quotes.get(sym))
-        for k in ("_closes22", "_prevClose", "_weekAgo", "_monthAgo", "_ytdStart"):
-            m.pop(k, None)
+        # _closes22 is 22 floats/symbol — too bulky to cache (rsRatio22 keeps
+        # its RS shape as small ints instead). The scalar perf
+        # bases (_prevClose etc.) stay so --quick can recompute perfs later.
+        m.pop("_closes22", None)
         info = meta.get(sym) or {"symbol": sym, "name": sym}
         stocks[sym] = {
             "symbol":    sym,
@@ -464,6 +565,9 @@ def main():
             "industry":  info.get("industry", ""),
             **m,
         }
+
+    # 6b. 1M-RS ranks (whole union, then sector/theme peer groups).
+    _apply_1m_ranks(stocks, structure)
 
     sys.stdout.write(json.dumps({
         "stocks":    stocks,

@@ -8,6 +8,7 @@
  */
 
 import { useState, useEffect, useCallback } from 'react'
+import { useOnActivate, useTabActive } from '../lib/tabActivity'
 
 const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:3000'
 
@@ -37,12 +38,18 @@ export function useBreadthData() {
     }
   }, [])
 
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { refresh() }, [refresh])
+  useOnActivate(refresh)   // fresh read when the tab is switched back to
+
+  // 15-min poll only while this tab is on screen: /api/breadth triggers a yfinance pull
+  // (rate-limit sensitive), and the tab now stays mounted while hidden.
+  const active = useTabActive()
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    refresh()
+    if (!active) return
     const interval = setInterval(refresh, 15 * 60_000)
     return () => clearInterval(interval)
-  }, [refresh])
+  }, [refresh, active])
 
   return { data, loading, error, lastUpdated, refresh }
 }

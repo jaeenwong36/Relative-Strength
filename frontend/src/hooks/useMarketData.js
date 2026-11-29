@@ -9,6 +9,7 @@
  */
 
 import { useState, useEffect, useCallback } from 'react'
+import { useOnActivate } from '../lib/tabActivity'
 
 const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:3000'
 
@@ -75,6 +76,7 @@ export function useMarketData() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     refresh()
   }, [refresh])
+  useOnActivate(refresh)   // fresh quotes when the tab is switched back to
 
   return {
     quotes, sparklines, loading, error, refresh, lastUpdated,

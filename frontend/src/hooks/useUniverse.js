@@ -3,8 +3,9 @@
  * --------------
  * Drives the Universe tab's TWO separate refreshes:
  *
- *   refreshList — POST /api/universe/list/refresh   (fast, awaited)
- *   refreshData — POST /api/universe/data/refresh   (slow background job; poll)
+ *   refreshList  — POST /api/universe/list/refresh        (fast, awaited)
+ *   refreshData  — POST /api/universe/data/refresh        (slow background job; poll)
+ *   quickRefresh — POST /api/universe/data/quick-refresh  (live-quote overlay, ~30 s, awaited)
  *
  *   GET /api/universe → { data, fetchedAt, status, progress, error,
  *                         list: { count, fetchedAt, status, error } }
@@ -14,6 +15,7 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { useOnActivate } from '../lib/tabActivity'
 
 const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:3000'
 const POLL_MS  = 5_000
@@ -29,6 +31,8 @@ export function useUniverse() {
   const [listCount,      setListCount]      = useState(0)
   const [listUpdated,    setListUpdated]    = useState(null)
   const [listRefreshing, setListRefreshing] = useState(false)
+
+  const [quickRefreshing, setQuickRefreshing] = useState(false)
 
   const pollRef = useRef(null)
 
@@ -90,6 +94,9 @@ export function useUniverse() {
     return () => stopPolling()
   }, [load, stopPolling])
 
+  // Back on this tab: re-read the cache (and re-attach to a running job's progress, if any).
+  useOnActivate(load)
+
   // Rebuild the ticker list (fast). Resolves when done.
   const refreshList = useCallback(async () => {
     setListRefreshing(true)
@@ -106,6 +113,22 @@ export function useUniverse() {
       setListRefreshing(false)
     }
   }, [])
+
+  // Live-quote overlay on the cached data (fast, awaited).
+  const quickRefresh = useCallback(async () => {
+    setQuickRefreshing(true)
+    setError(null)
+    try {
+      const res  = await fetch(`${API_BASE}/api/universe/data/quick-refresh`, { method: 'POST' })
+      const body = await res.json().catch(() => ({}))
+      if (body.error) setError(body.error)
+      else applyState(body)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setQuickRefreshing(false)
+    }
+  }, [applyState])
 
   // Kick off the slow background data pull, then poll until it lands.
   const refreshData = useCallback(async () => {
@@ -124,6 +147,7 @@ export function useUniverse() {
     data, loading, error,
     status, progress, dataUpdated,
     listCount, listUpdated, listRefreshing,
-    refreshList, refreshData,
+    quickRefreshing,
+    refreshList, refreshData, quickRefresh,
   }
 }

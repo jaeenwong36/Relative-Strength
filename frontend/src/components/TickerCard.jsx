@@ -1,5 +1,7 @@
 ﻿import { useEffect, useRef, useState } from 'react' // useState used for visible
 import { createChart, CandlestickSeries } from 'lightweight-charts'
+import { useFlash } from '../hooks/useFlash'
+import { FlashOverlay } from './cells'
 
 const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:3000'
 
@@ -114,9 +116,15 @@ function CandleMiniChart({ symbol }) {
 export function TickerCard({ symbol, quote, onClick, chartsReady = true }) {
   const isPositive = (quote?.changePercent ?? 0) >= 0
 
+  const priceFlash   = useFlash(quote?.price, symbol)
+  const chgFlash     = useFlash(quote?.changePercent, symbol)
+  const perf1dFlash  = useFlash(quote?.perf1d, symbol)
+  const perf1wFlash  = useFlash(quote?.perf1w, symbol)
+  const perfYtdFlash = useFlash(quote?.perfYtd, symbol)
+
   return (
     <div
-      className="bg-gray-800 rounded-xl border border-gray-700 hover:border-gray-500 transition-all duration-150 p-4 flex flex-col cursor-pointer group select-none"
+      className="bg-gray-800 rounded-xl border border-gray-700 hover:border-blue-500/50 hover:shadow-lg hover:shadow-black/30 hover:-translate-y-0.5 transition-all duration-150 p-4 flex flex-col cursor-pointer group select-none"
       onClick={() => onClick?.(symbol)}
       role="button"
       tabIndex={0}
@@ -139,11 +147,17 @@ export function TickerCard({ symbol, quote, onClick, chartsReady = true }) {
           </div>
         </div>
         <div className="text-right shrink-0">
-          <div className="text-lg font-semibold text-white tabular-nums">
-            {formatPrice(symbol, quote?.price)}
+          <div className="relative rounded">
+            <FlashOverlay flash={priceFlash} />
+            <span className="relative text-lg font-mono font-semibold text-white tabular-nums">
+              {formatPrice(symbol, quote?.price)}
+            </span>
           </div>
-          <div className={`text-sm font-medium mt-0.5 tabular-nums ${isPositive ? 'text-emerald-400' : 'text-red-400'}`}>
-            {formatChange(quote?.changePercent)}
+          <div className="relative rounded mt-0.5">
+            <FlashOverlay flash={chgFlash} />
+            <span className={`relative text-sm font-mono font-medium tabular-nums ${isPositive ? 'text-emerald-400' : 'text-red-400'}`}>
+              {formatChange(quote?.changePercent)}
+            </span>
           </div>
         </div>
       </div>
@@ -152,13 +166,20 @@ export function TickerCard({ symbol, quote, onClick, chartsReady = true }) {
 
       <div className="flex gap-1 mt-2">
         {[
-          { label: '1D',  value: quote?.perf1d  },
-          { label: '1W',  value: quote?.perf1w  },
-          { label: 'YTD', value: quote?.perfYtd },
-        ].map(({ label, value }) => (
-          <div key={label} className="flex-1 rounded bg-gray-900 px-1 py-1 text-center">
-            <div className="text-[9px] text-gray-600 leading-tight">{label}</div>
-            <div className={`text-[11px] font-medium tabular-nums leading-tight ${
+          { label: '1D',  value: quote?.perf1d,  flash: perf1dFlash  },
+          { label: '1W',  value: quote?.perf1w,  flash: perf1wFlash  },
+          { label: 'YTD', value: quote?.perfYtd, flash: perfYtdFlash },
+        ].map(({ label, value, flash }) => (
+          <div
+            key={label}
+            className={`relative overflow-hidden flex-1 rounded px-1 py-1 text-center ${
+              value == null ? 'bg-gray-900' :
+              value >= 0   ? 'bg-emerald-500/10' : 'bg-red-500/10'
+            }`}
+          >
+            <FlashOverlay flash={flash} />
+            <div className="relative text-[9px] text-gray-500 leading-tight">{label}</div>
+            <div className={`relative text-[11px] font-mono font-medium tabular-nums leading-tight ${
               value == null ? 'text-gray-600' :
               value >= 0   ? 'text-emerald-400' : 'text-red-400'
             }`}>

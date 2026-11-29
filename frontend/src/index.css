@@ -1,4 +1,7 @@
-/* Global styles — Tailwind base + dark scrollbar theming. */
+/* Global styles — fonts + Tailwind base + dark scrollbar theming. */
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/jetbrains-mono';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -24,6 +27,8 @@
 body {
   margin: 0;
   background-color: #111827;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 #root {
@@ -35,3 +40,63 @@ body {
 ::-webkit-scrollbar-track  { background: #1f2937; }
 ::-webkit-scrollbar-thumb  { background: #374151; border-radius: 3px; }
 ::-webkit-scrollbar-thumb:hover { background: #4b5563; }
+
+/* Tick-flash — a cell briefly washes emerald/red when its value changes. See useFlash. */
+@keyframes flash-fade { from { opacity: 1; } to { opacity: 0; } }
+.animate-flash { animation: flash-fade 600ms ease-out forwards; }
+
+/* Landing hero — ambient watchlist drift + load-in stagger. See Landing.jsx. */
+@keyframes marquee          { from { transform: translateX(0);     } to { transform: translateX(-50%); } }
+@keyframes marquee-reverse  { from { transform: translateX(-50%); } to { transform: translateX(0);     } }
+.animate-marquee         { animation: marquee 90s linear infinite; }
+.animate-marquee-reverse { animation: marquee-reverse 110s linear infinite; }
+
+/* Landing entrance — one orchestrated reveal (rise + blur resolving), staggered via inline animation-delay. */
+@keyframes reveal-in {
+  from { opacity: 0; transform: translateY(14px); filter: blur(8px); }
+  to   { opacity: 1; transform: none;             filter: none;      }
+}
+.animate-reveal { animation: reveal-in 900ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+.animate-ambient-in { animation: fill-in 1600ms ease-out both; }
+
+/* Landing → dashboard. App.jsx mounts the dashboard under the Landing overlay, sets
+   data-leaving, and unmounts Landing after LEAVE_MS (keep in sync with App.jsx). The
+   overlay fades; its foreground (.landing-stage) also eases back and blurs out. */
+.landing { transition: opacity 480ms cubic-bezier(0.23, 1, 0.32, 1); }
+.landing-stage { transition: transform 480ms cubic-bezier(0.23, 1, 0.32, 1), filter 480ms cubic-bezier(0.23, 1, 0.32, 1); }
+.landing[data-leaving] { opacity: 0; pointer-events: none; }
+.landing[data-leaving] .landing-stage { transform: scale(0.985); filter: blur(6px); }
+.landing ::selection { background: rgba(59, 130, 246, 0.35); }
+
+/* Dashboard chrome settling in behind the fading landing. backwards = hold the start state
+   during the delay only, so no transform lingers to re-parent the position:fixed modals. */
+@keyframes settle-in { from { opacity: 0; transform: translateY(var(--settle-from, -6px)); } to { opacity: 1; transform: none; } }
+.animate-settle-in { animation: settle-in 600ms cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+
+/* Tab switch — a hidden tab replays this each time display flips back on. Opacity only: a transform or
+   filter here would re-parent any position:fixed modal left open inside that tab. */
+.animate-tab-in { animation: fill-in 200ms cubic-bezier(0.23, 1, 0.32, 1) both; }
+
+/* Dragging a panel edge (PanelEdges.jsx) — keep the resize cursor and no text selection anywhere. */
+.resizing-panel, .resizing-panel * { cursor: col-resize !important; user-select: none; }
+
+/* Universe detail panel — plays once when the panel opens, never when ↑/↓ swaps the stock. */
+@keyframes panel-in { from { opacity: 0; transform: translateX(8px); } to { opacity: 1; transform: translateX(0); } }
+.animate-panel-in { animation: panel-in 180ms cubic-bezier(0.23, 1, 0.32, 1) both; }
+
+/* Data popups — rows fill top → bottom after the panel expands. See lib/expandFrom.js. */
+@keyframes row-in  { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes fill-in { from { opacity: 0; } to { opacity: 1; } }
+.animate-row-in  { animation: row-in 200ms cubic-bezier(0.23, 1, 0.32, 1) both; }
+.animate-fill-in { animation: fill-in 200ms cubic-bezier(0.23, 1, 0.32, 1) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-row-in, .animate-fill-in { animation: none; }
+  .animate-panel-in { animation: none; }
+  .animate-flash { animation: none; opacity: 0; }
+  .animate-marquee, .animate-marquee-reverse { animation: none; }
+  .animate-reveal { animation: none; }
+  .animate-ambient-in { animation: none; }
+  .animate-settle-in { animation: none; }
+  .landing[data-leaving] .landing-stage { transform: none; filter: none; }
+}

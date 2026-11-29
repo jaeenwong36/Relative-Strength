@@ -14,7 +14,7 @@ import { getStocksMap, getStructure, getDataFetchedAt } from './universeService.
 
 const METRIC_KEYS = [
   'price', 'perf1d', 'perf1w', 'perf1m', 'perfYtd',
-  'extension', 'adrPct', 'rsSts', 'sma50', 'atr14Pct',
+  'extension', 'adrPct', 'rsSts', 'rsThrust', 'rs1m', 'sma50', 'atr14Pct', 'rsRatio22',
 ]
 
 function pickMetrics(s) {
@@ -35,7 +35,7 @@ function assemble() {
     const meta = structure.sectors[sym]
     if (!meta) continue
     const m = pickMetrics(stocks[sym])
-    if (sym === 'SPY') m.rsSts = 1.0           // benchmark is RS=1.0 by definition
+    if (sym === 'SPY') { m.rsSts = 1.0; m.rsThrust = 100.0 }  // benchmark = neutral by definition
     sectors[sym] = { symbol: sym, name: meta.name, ...m }
 
     const hold = structure.sectorHoldings?.[sym]

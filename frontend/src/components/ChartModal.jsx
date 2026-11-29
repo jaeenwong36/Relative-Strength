@@ -246,13 +246,12 @@ export function ChartModal({ symbol, quote, onClose }) {
   const decimalPlaces = symbol === '^TNX' ? 3 : 2
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6" onClick={onClose}>
-      <div className="absolute inset-0 bg-black/75 backdrop-blur-sm" />
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
+      <div className="absolute inset-0 bg-black/75 backdrop-blur-sm" onMouseDown={onClose} />
 
       <div
         className="relative z-10 flex flex-col w-full max-w-5xl bg-gray-900 border border-gray-700 rounded-2xl shadow-2xl overflow-hidden"
         style={{ height: 'min(88vh, 700px)' }}
-        onClick={(e) => e.stopPropagation()}
       >
         {/* â”€â”€ Header: symbol + price + timeframe selector + close â”€â”€ */}
         <div className="flex items-center justify-between px-5 py-3 border-b border-gray-800 shrink-0">

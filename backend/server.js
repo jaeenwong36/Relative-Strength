@@ -19,13 +19,14 @@ import { getChartData, VALID_INTERVALS, VALID_PERIODS, VALID_SYMBOL } from './se
 import { getBreadthData } from './services/breadthDataService.js'
 import { getAdvDec } from './services/advDecService.js'
 import { getNaaim, setNaaim, clearNaaim }     from './services/naaimService.js'
-import { getMaBreath, setMaBreath, clearMaBreath } from './services/maBreathService.js'
+import { getMaBreath } from './services/maBreathService.js'
 import { getSecondaryBreadth, refreshSecondaryBreadth } from './services/secondaryBreadthService.js'
 import { getSectorRS, refreshSectorRS }               from './services/sectorRSService.js'
 import { getThemeTracker, refreshThemeTracker }       from './services/themeTrackerService.js'
-import { getUniverse, refreshUniverseList, refreshUniverseData } from './services/universeService.js'
+import { getUniverse, refreshUniverseList, refreshUniverseData, quickRefreshUniverseData } from './services/universeService.js'
 import { refreshTradeQuotes }                         from './services/tradeQuoteService.js'
 import { getTrades, setTrades }                       from './services/tradeLogService.js'
+import { getCommentary, generateCommentary }          from './services/commentaryService.js'
 
 const app  = express()
 const PORT = process.env.PORT || 3000
@@ -39,7 +40,7 @@ app.use((req, res, next) => {
   next()
 })
 
-app.use(express.json())
+app.use(express.json({ limit: '5mb' }))   // trade log is POSTed whole; Express's 100kb default silently rejected saves
 
 // ── Routes ───────────────────────────────────────────────────────────────────
 
@@ -94,7 +95,8 @@ app.get('/api/adv-dec', (req, res) => {
   res.json(getAdvDec())
 })
 
-// MA breadth — manually entered S5FD/S5TW/S5FI/S5TH values
+// MA breadth — auto-computed from the Universe Data store (same S&P 500
+// proxy as /api/adv-dec; null until the first Universe Data refresh)
 app.get('/api/ma-breadth', (req, res) => {
   res.json(getMaBreath())
 })
@@ -107,21 +109,6 @@ app.get('/api/secondary-breadth', async (req, res) => {
     console.error('[secondary-breadth]', err.message)
     res.status(500).json({ error: err.message })
   }
-})
-
-app.post('/api/ma-breadth', (req, res) => {
-  const body = req.body ?? {}
-  for (const key of ['s5fd', 's5tw', 's5fi', 's5th']) {
-    const v = body[key]
-    if (typeof v !== 'number' || v < 0 || v > 100) {
-      return res.status(400).json({ error: `${key} must be a number between 0 and 100` })
-    }
-  }
-  res.json(setMaBreath(body))
-})
-
-app.post('/api/ma-breadth/clear', (req, res) => {
-  res.json(clearMaBreath())
 })
 
 // NAAIM Exposure Index — manually entered
@@ -226,6 +213,16 @@ app.post('/api/universe/data/refresh', (req, res) => {
   }
 })
 
+// QUICK data refresh — live-quote overlay on the cached data (~30 s, awaited)
+app.post('/api/universe/data/quick-refresh', async (req, res) => {
+  try {
+    res.json(await quickRefreshUniverseData())
+  } catch (err) {
+    console.error('[universe quick refresh]', err.message)
+    res.status(500).json({ error: err.message })
+  }
+})
+
 // ── Start ─────────────────────────────────────────────────────────────────────
 // Trade Log — persistent backend storage (replaces localStorage)
 app.get('/api/trade-log', (req, res) => {
@@ -248,6 +245,20 @@ app.post('/api/trade-quotes/refresh', async (req, res) => {
   } catch (err) {
     console.error('[trade-quotes refresh]', err.message)
     res.status(500).json({ error: err.message })
+  }
+})
+
+// Commentary — on-demand AI market read (OpenAI); journal in cache/commentary.json
+app.get('/api/commentary', (req, res) => {
+  res.json(getCommentary())
+})
+
+app.post('/api/commentary/generate', async (req, res) => {
+  try {
+    res.json(await generateCommentary({ staleOverride: req.body?.staleOverride === true }))
+  } catch (err) {
+    console.error('[commentary generate]', err.message)
+    res.status(err.status ?? 500).json({ error: err.message, ...(err.extra ?? {}) })
   }
 })
 

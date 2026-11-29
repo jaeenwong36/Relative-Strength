@@ -13,6 +13,10 @@
  *              HTTP request returns immediately and the client polls for
  *              progress. Cache: universe.json.
  *
+ * Plus a QUICK data refresh (--quick): live bulk-quote overlay on the cached
+ * universe.json — updates price/1D% and recomputes the price-relative metrics
+ * in ~30 s with ~40 Yahoo requests. Awaited, not a background job.
+ *
  * The data job's only gate is its `status === 'running'` single-flight guard —
  * there is no cross-tab cooldown. Theme Tracker / Sector Strength / Trade Log no
  * longer fetch at all; they assemble their views from this store via
@@ -32,8 +36,9 @@ const CACHE_DIR    = join(__dirname, '../cache')
 const LIST_FILE    = join(CACHE_DIR, 'universe_list.json')
 const DATA_FILE    = join(CACHE_DIR, 'universe.json')
 const TRADE_FILE   = join(CACHE_DIR, 'trade_log.json')
-const LIST_TIMEOUT = 120_000      // 2 min — just two HTTP downloads + parse
-const DATA_TIMEOUT = 2_700_000    // 45 min — full-universe pull is slow by design
+const LIST_TIMEOUT  = 120_000     // 2 min — one screener request + parse
+const DATA_TIMEOUT  = 2_700_000   // 45 min — full-universe pull is slow by design
+const QUICK_TIMEOUT = 300_000     // 5 min — ~40 bulk-quote requests, no history
 
 // ── List state ───────────────────────────────────────────────────────────────
 let list       = null            // { symbols:[...], count, fetchedAt }
@@ -127,6 +132,31 @@ export function refreshUniverseData() {
     return { ...fullState(), alreadyRunning: true }
   }
   _startDataFetch()
+  return fullState()
+}
+
+// ── Quick data refresh (live-quote overlay, awaited) ─────────────────────────
+
+let quickInflight = null
+
+export async function quickRefreshUniverseData() {
+  if (status === 'running') {
+    return { ...fullState(), alreadyRunning: true }
+  }
+  if (!cache?.stocks) {
+    throw new Error('No data cache yet — run a full Data refresh first')
+  }
+  if (!quickInflight) {
+    quickInflight = runPython(DATA_SCRIPT, ['--quick', '--cache', DATA_FILE], QUICK_TIMEOUT)
+      .then((raw) => {
+        cache   = { stocks: raw.stocks, structure: raw.structure ?? null, count: raw.count, fetchedAt: raw.fetchedAt }
+        cacheAt = Date.now()
+        writeFileSync(DATA_FILE, JSON.stringify({ data: cache, cacheAt }))
+        console.log(`[universe] Quick refresh complete — live quotes over ${cache.count} symbols`)
+      })
+      .finally(() => { quickInflight = null })
+  }
+  await quickInflight
   return fullState()
 }
 

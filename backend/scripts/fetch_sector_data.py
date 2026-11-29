@@ -29,6 +29,7 @@ import io
 import json
 import math
 import sys
+from bisect import bisect_left
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 
@@ -289,6 +290,72 @@ def compute_rs_sts(sector_closes, spy_closes):
     today = ratios[0]
     less = sum(1 for r in ratios if r < today)
     return round(less / (len(ratios) - 1), 4)
+
+
+def rs_ratio_shape(ticker_closes, spy_closes):
+    """The ticker/SPY ratios that compute_rs_sts ranks today against, for the
+    frontend's 22-day RS chart. Oldest → newest (last = today), min-max scaled
+    to 0–100 ints: the chart only needs the shape, and scaling is monotonic so
+    today's rank is unchanged. None when there's nothing to draw."""
+    if not ticker_closes or not spy_closes:
+        return None
+    n = min(len(ticker_closes), len(spy_closes))
+    ratios = [s / p for s, p in zip(ticker_closes[:n], spy_closes[:n])
+              if s is not None and p is not None and p != 0]
+    if len(ratios) < 2:
+        return None
+    lo, hi = min(ratios), max(ratios)
+    if hi == lo:
+        return None
+    return [round((r - lo) / (hi - lo) * 100) for r in reversed(ratios)]
+
+
+def compute_rs_thrust(ticker_closes, spy_closes, lookback=5):
+    """Rate of change of the ticker/SPY price ratio over the last `lookback`
+    trading days, as a percentage. Unlike RS_STS (a 0-100% percentile of the
+    name's own history), this is an uncapped ratio: >100% means relative
+    strength vs SPY has risen over the window, <100% means it's fading.
+
+    ticker_closes / spy_closes are most-recent-first lists of closes.
+    """
+    if not ticker_closes or not spy_closes:
+        return None
+    n = min(len(ticker_closes), len(spy_closes))
+    if n <= lookback:
+        return None
+    t_now, p_now = ticker_closes[0], spy_closes[0]
+    t_then, p_then = ticker_closes[lookback], spy_closes[lookback]
+    if None in (t_now, p_now, t_then, p_then) or p_now == 0 or p_then == 0 or t_then == 0:
+        return None
+    ratio_now = t_now / p_now
+    ratio_then = t_then / p_then
+    if ratio_then == 0:
+        return None
+    return round(ratio_now / ratio_then * 100, 2)
+
+
+def rank_relative_1m(items, spy_perf1m, key_out="rs1m"):
+    """Cross-sectional percentile rank (0-100) of each item's 1-month
+    performance relative to SPY, ranked against every other item in `items`.
+
+    This is "1M-RS": where a name's 1-month relative strength stands *today
+    versus its peers* — distinct from RS_STS, which only checks a name's RS
+    ratio against its own 22-day history and says nothing about its peers.
+
+    Mutates each dict in `items` in place, setting `item[key_out]`.
+    """
+    rels = []
+    for it in items:
+        p1m = it.get("perf1m")
+        rels.append(None if p1m is None or spy_perf1m is None else p1m - spy_perf1m)
+    valid_sorted = sorted(r for r in rels if r is not None)
+    n = len(valid_sorted)
+    for it, r in zip(items, rels):
+        if r is None or n < 2:
+            it[key_out] = None
+        else:
+            less = bisect_left(valid_sorted, r)
+            it[key_out] = round(less / (n - 1) * 100, 2)
 
 
 # ── ETF price fetching ────────────────────────────────────────────────────────
@@ -631,15 +698,21 @@ def main():
 
     # Step 1b: compute RS_STS (percent rank of today's sector/SPY ratio
     # against the same ratio over the last 22 trading days). SPY itself = 1.0.
+    # Also compute RS Thrust (5-day rate of change of that ratio) and 1M-RS
+    # (cross-sectional percentile rank of 1-month relative performance).
     spy_closes = sectors.get("SPY", {}).get("_closes22") if sectors.get("SPY") else None
+    spy_perf1m = sectors.get("SPY", {}).get("perf1m") if sectors.get("SPY") else None
     for sym, sec in sectors.items():
         if sym == "SPY":
             sec["rsSts"] = 1.0
+            sec["rsThrust"] = 100.0
         else:
             sec_closes = sec.get("_closes22")
             sec["rsSts"] = compute_rs_sts(sec_closes, spy_closes)
+            sec["rsThrust"] = compute_rs_thrust(sec_closes, spy_closes)
         # strip the helper field before output
         sec.pop("_closes22", None)
+    rank_relative_1m(list(sectors.values()), spy_perf1m)
 
     # Step 2: batch-fetch prices for all unique holding tickers
     unique_syms = list({
@@ -651,11 +724,13 @@ def main():
 
     holding_prices = batch_fetch_holdings(unique_syms)
 
-    # Step 2b: compute RS_STS for every holding using SPY's 22-day closes.
-    # Each holding gets its own time-series percent rank of close/SPY ratio.
+    # Step 2b: compute RS_STS / RS Thrust for every holding using SPY's 22-day
+    # closes, then 1M-RS cross-sectionally across all holdings.
     for sym, hp in holding_prices.items():
         hp["rsSts"] = compute_rs_sts(hp.get("_closes22"), spy_closes)
+        hp["rsThrust"] = compute_rs_thrust(hp.get("_closes22"), spy_closes)
         hp.pop("_closes22", None)
+    rank_relative_1m(list(holding_prices.values()), spy_perf1m)
 
     # Step 3: merge holding prices into holdings
     holdings = {}

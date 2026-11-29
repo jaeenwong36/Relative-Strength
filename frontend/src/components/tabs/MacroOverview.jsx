@@ -10,11 +10,26 @@ import { useMarketData } from '../../hooks/useMarketData'
 import { TickerCard }    from '../TickerCard'
 import { ChartModal }    from '../ChartModal'
 
-function SectionLabel({ children }) {
+function SectionLabel({ children, tickers, quotes }) {
+  // Breadth chip: how many of the section's tickers are up vs down on the day
+  let up = 0, down = 0
+  for (const sym of tickers ?? []) {
+    const chg = quotes?.[sym]?.changePercent
+    if (chg == null) continue
+    if (chg >= 0) up++; else down++
+  }
+  const hasData = up + down > 0
+
   return (
     <div className="flex items-center gap-3">
       <span className="text-sm font-semibold text-gray-400 uppercase tracking-wider">{children}</span>
       <div className="flex-1 h-px bg-gray-800" />
+      {hasData && (
+        <span className="flex items-center gap-2 text-[11px] font-medium tabular-nums shrink-0">
+          <span className={up > 0 ? 'text-emerald-400' : 'text-gray-700'}>{up}▲</span>
+          <span className={down > 0 ? 'text-red-400' : 'text-gray-700'}>{down}▼</span>
+        </span>
+      )}
     </div>
   )
 }
@@ -105,7 +120,7 @@ export function MacroOverview() {
           const tickers = groupMap[key]
           return (
             <div key={key} className="space-y-3">
-              <SectionLabel>{label}</SectionLabel>
+              <SectionLabel tickers={tickers} quotes={quotes}>{label}</SectionLabel>
               <div className={`grid ${CARD_COLS} gap-4`}>
                 {loading
                   ? Array(tickers.length).fill(0).map((_, i) => <SkeletonCard key={i} />)
