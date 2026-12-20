@@ -20,6 +20,7 @@ import { getBreadthData } from './services/breadthDataService.js'
 import { getAdvDec } from './services/advDecService.js'
 import { getNaaim, setNaaim, clearNaaim }     from './services/naaimService.js'
 import { getMaBreath } from './services/maBreathService.js'
+import { getMarketChecks } from './services/marketChecksService.js'
 import { getSecondaryBreadth, refreshSecondaryBreadth } from './services/secondaryBreadthService.js'
 import { getSectorRS, refreshSectorRS }               from './services/sectorRSService.js'
 import { getThemeTracker, refreshThemeTracker }       from './services/themeTrackerService.js'
@@ -40,7 +41,10 @@ app.use((req, res, next) => {
   next()
 })
 
-app.use(express.json({ limit: '5mb' }))   // trade log is POSTed whole; Express's 100kb default silently rejected saves
+// TRADE LOG SAVE LIMIT — the trade log is POSTed whole, and saves over this are rejected (Express's 100kb
+// default once did that silently). If you change it, change SAVE_LIMIT_MB in
+// frontend/src/components/tabs/MySetups.jsx too (it drives the 90% warning), then restart the backend.
+app.use(express.json({ limit: '5mb' }))
 
 // ── Routes ───────────────────────────────────────────────────────────────────
 
@@ -99,6 +103,16 @@ app.get('/api/adv-dec', (req, res) => {
 // proxy as /api/adv-dec; null until the first Universe Data refresh)
 app.get('/api/ma-breadth', (req, res) => {
   res.json(getMaBreath())
+})
+
+// Macro Overview checklist — index EMAs + the last 20 meaningful trades
+app.get('/api/market-checks', async (req, res) => {
+  try {
+    res.json(await getMarketChecks())
+  } catch (err) {
+    console.error('[market-checks]', err.message)
+    res.status(500).json({ error: err.message })
+  }
 })
 
 // Secondary breadth — Finviz NYSE performance counts + ATR extension

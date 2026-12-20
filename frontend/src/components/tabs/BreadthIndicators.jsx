@@ -2,8 +2,10 @@
  * BreadthIndicators.jsx  —  "Breadth Indicators" tab
  * ---------------------------------------------------
  * Layout (top → bottom):
- *   Row 1 (2-col lg): Fear & Greed bar  |  NAAIM Exposure bar
- *   Row 2 (full):     % Above Moving Averages (S5FD/S5TW/S5FI/S5TH) | Advance/Decline
+ *   Row 1 (half/half): Fear & Greed bar | % Above Moving Averages (S5FD/S5TW/S5FI/S5TH)
+ *   Row 2 (full):      Stockbee Market Monitor
+ *   Row 3:             Advance/Decline (60%) | Extension from 50 SMA (40%)
+ *   Row 4:             Industry Strength
  *
  * Data sources:
  *   /api/breadth        — CNN Fear & Greed  (Python, 15-min cache)
@@ -52,16 +54,6 @@ function breadthColor(pct) {
   if (pct < 70)    return '#eab308'   // 60–70  slightly hot      — yellow
   if (pct < 80)    return '#ef4444'   // 70–80  overbought        — red
   return '#a855f7'                    // 80–100 extreme overbought — purple
-}
-
-function naaimColor(v) {
-  if (v == null) return '#6b7280'
-  if (v < 40)    return '#dc2626'   // 0–40:   Extreme Bear
-  if (v < 60)    return '#f97316'   // 40–60:  Bearish
-  if (v < 80)    return '#eab308'   // 60–80:  Neutral
-  if (v < 100)   return '#22c55e'   // 80–100: Bullish
-  if (v < 150)   return '#f97316'   // 100–150: Overexposed
-  return '#dc2626'                   // 150–200: Danger: Leveraged
 }
 
 // tiers = [t1, t2, t3, t4] — boundaries between the 5 intensity levels for a column
@@ -187,218 +179,6 @@ function FearGreedBar({ fg }) {
         <p className="text-[10px] text-red-500 mt-3">CNN API error: {fg.error}</p>
       )}
     </div>
-  )
-}
-
-// ── 2. NAAIM Exposure — manual input ────────────────────────────────────────
-
-const NAAIM_GRADIENT =
-  'linear-gradient(to right,' +
-  ' #dc2626 0%, #dc2626 20%,' +
-  ' #f97316 20%, #f97316 30%,' +
-  ' #eab308 30%, #eab308 40%,' +
-  ' #22c55e 40%, #22c55e 50%,' +
-  ' #f97316 50%, #f97316 75%,' +
-  ' #dc2626 75%)'
-
-function naaimLabel(v) {
-  if (v == null) return 'No data'
-  if (v < 40)    return 'Extreme Bear'
-  if (v < 60)    return 'Bearish'
-  if (v < 80)    return 'Neutral'
-  if (v < 100)   return 'Bullish'
-  if (v < 150)   return 'Overexposed'
-  return 'Danger: Leveraged'
-}
-
-function NaaimMeter({ value, date }) {
-  const color      = naaimColor(value)
-  const cursorPct  = value != null ? (Math.min(200, Math.max(0, value)) / 200) * 100 : null
-
-  return (
-    <div>
-      <div className="flex items-end justify-between mb-4">
-        <div>
-          <span className="text-5xl font-bold tabular-nums leading-none" style={{ color }}>
-            {value != null ? value.toFixed(1) : '—'}
-          </span>
-          <div className="text-sm font-semibold mt-1.5" style={{ color }}>
-            {naaimLabel(value)}
-          </div>
-        </div>
-        {date && <span className="text-xs text-gray-600 mb-1">as of {date}</span>}
-      </div>
-
-      <div className="relative h-3 rounded-full" style={{ background: NAAIM_GRADIENT }}>
-        {cursorPct != null && (
-          <div
-            className="absolute top-1/2 -translate-y-1/2 w-1.5 h-5 rounded-full bg-white shadow ring-2 ring-white/20 transition-all duration-700"
-            style={{ left: `clamp(3px, calc(${cursorPct}% - 3px), calc(100% - 6px))` }}
-          />
-        )}
-      </div>
-
-      <div className="relative mt-1.5 h-4 text-[9px] text-gray-700">
-        <span className="absolute left-0">0</span>
-        <span className="absolute -translate-x-1/2" style={{ left: '20%' }}>40</span>
-        <span className="absolute -translate-x-1/2" style={{ left: '40%' }}>80</span>
-        <span className="absolute -translate-x-1/2" style={{ left: '50%' }}>100</span>
-        <span className="absolute -translate-x-1/2" style={{ left: '75%' }}>150</span>
-        <span className="absolute right-0">200</span>
-      </div>
-    </div>
-  )
-}
-
-function NaaimCard() {
-  const [stored,     setStored]     = useState(null)
-  const [ncLoading,  setNcLoading]  = useState(true)
-  const [valueInput, setValueInput] = useState('')
-  const [dateInput,  setDateInput]  = useState('')
-  const [editing,    setEditing]    = useState(false)
-  const [submitErr,  setSubmitErr]  = useState(null)
-  const [submitting, setSubmitting] = useState(false)
-  const [clearing,   setClearing]   = useState(false)
-
-  useEffect(() => {
-    fetch(`${API_BASE}/api/naaim`)
-      .then(r => r.json())
-      .then(data => { setStored(data); setNcLoading(false) })
-      .catch(() => setNcLoading(false))
-  }, [])
-
-  function resetInputs() {
-    setValueInput('')
-    setDateInput('')
-    setSubmitErr(null)
-  }
-
-  async function handleSubmit() {
-    const n = parseFloat(valueInput)
-    if (isNaN(n) || n < 0 || n > 200) {
-      setSubmitErr('Value must be a number between 0 and 200')
-      return
-    }
-    setSubmitting(true)
-    setSubmitErr(null)
-    try {
-      const res = await fetch(`${API_BASE}/api/naaim`, {
-        method:  'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify({ value: n, date: dateInput.trim() || null }),
-      })
-      if (!res.ok) throw new Error((await res.json()).error ?? 'Server error')
-      setStored(await res.json())
-      resetInputs()
-      setEditing(false)
-    } catch (err) {
-      setSubmitErr(err.message)
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
-  async function handleClear() {
-    setClearing(true)
-    setSubmitErr(null)
-    try {
-      const res = await fetch(`${API_BASE}/api/naaim/clear`, { method: 'POST' })
-      if (!res.ok) throw new Error((await res.json()).error ?? 'Server error')
-      setStored(await res.json())
-      resetInputs()
-      setEditing(false)
-    } catch (err) {
-      setSubmitErr(err.message)
-    } finally {
-      setClearing(false)
-    }
-  }
-
-  const showInput = ncLoading || !stored?.updatedAt || editing
-
-  if (ncLoading) {
-    return (
-      <MetricCard title="NAAIM Exposure Index">
-        <div className="h-32 bg-gray-700 rounded animate-pulse" />
-      </MetricCard>
-    )
-  }
-
-  if (showInput) {
-    return (
-      <MetricCard
-        title="NAAIM Exposure Index — Manual Entry"
-        subtitle="Weekly survey of active manager equity exposure · 0–200 scale"
-      >
-        <div className="space-y-3">
-          <div className="flex items-center gap-3">
-            <span className="text-xs font-semibold text-gray-300 w-16 shrink-0">Value</span>
-            <input
-              type="number" min="0" max="200" step="0.1" required
-              value={valueInput}
-              onChange={e => { setValueInput(e.target.value); setSubmitErr(null) }}
-              onKeyDown={e => e.key === 'Enter' && handleSubmit()}
-              placeholder="0–200"
-              autoFocus
-              className="w-28 bg-gray-900 border border-gray-600 rounded px-2 py-1.5 text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-gray-400 font-mono text-right"
-            />
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="text-xs font-semibold text-gray-300 w-16 shrink-0">As of</span>
-            <input
-              type="text"
-              value={dateInput}
-              onChange={e => setDateInput(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && handleSubmit()}
-              placeholder="e.g. May 14, 2025"
-              className="w-40 bg-gray-900 border border-gray-600 rounded px-2 py-1.5 text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-gray-400"
-            />
-          </div>
-        </div>
-        {submitErr && <p className="text-xs text-red-400 mt-2">{submitErr}</p>}
-        <div className="flex gap-2 mt-4">
-          <button
-            onClick={handleSubmit} disabled={submitting || valueInput.trim() === ''}
-            className="px-4 py-1.5 bg-blue-700 hover:bg-blue-600 disabled:opacity-40 rounded text-xs text-white transition-colors"
-          >
-            {submitting ? 'Saving…' : 'Save'}
-          </button>
-          {stored?.updatedAt && (
-            <button
-              onClick={() => { setEditing(false); resetInputs() }}
-              className="px-4 py-1.5 bg-gray-700 hover:bg-gray-600 rounded text-xs text-gray-300 transition-colors"
-            >
-              Cancel
-            </button>
-          )}
-          {stored?.updatedAt && (
-            <button
-              onClick={handleClear} disabled={clearing}
-              className="px-4 py-1.5 bg-red-950 hover:bg-red-900 disabled:opacity-40 rounded text-xs text-red-300 border border-red-900 transition-colors"
-            >
-              {clearing ? 'Clearing…' : 'Clear'}
-            </button>
-          )}
-        </div>
-      </MetricCard>
-    )
-  }
-
-  return (
-    <MetricCard title="NAAIM Exposure Index" subtitle="Weekly survey · manually entered">
-      <NaaimMeter value={stored.value} date={stored.date} />
-      <div className="flex items-center justify-end gap-3 text-[10px] mt-3 pt-2 border-t border-gray-700">
-        <span className="text-gray-700">
-          {new Date(stored.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-        </span>
-        <button
-          onClick={handleClear} disabled={clearing}
-          className="text-red-700 hover:text-red-400 disabled:opacity-40 transition-colors"
-        >
-          Clear
-        </button>
-      </div>
-    </MetricCard>
   )
 }
 
@@ -1333,7 +1113,7 @@ export function BreadthIndicators() {
       <div>
         <h1 className="text-xl font-bold text-white">Breadth Indicators</h1>
         <p className="text-xs text-gray-600 mt-0.5">
-          CNN Fear &amp; Greed · NAAIM · Secondary Breadth · MA Breadth · Advance/Decline
+          CNN Fear &amp; Greed · Secondary Breadth · MA Breadth · Advance/Decline
         </p>
       </div>
 
@@ -1357,10 +1137,7 @@ export function BreadthIndicators() {
               Fetching CNN Fear &amp; Greed data…
             </span>
           </div>
-          <div className="grid lg:grid-cols-2 gap-4">
-            <SkeletonBlock className="h-44" />
-            <SkeletonBlock className="h-44" />
-          </div>
+          <SkeletonBlock className="h-44" />
           <SkeletonBlock className="h-28" />
           <SkeletonBlock className="h-56" />
           <SkeletonBlock className="h-32" />
@@ -1370,7 +1147,7 @@ export function BreadthIndicators() {
       {/* Content */}
       {!loading && data && (
         <>
-          {/* Row 1: F&G + NAAIM */}
+          {/* Row 1: Fear & Greed | MA Breadth */}
           <div className="grid lg:grid-cols-2 gap-4">
             <MetricCard
               title="Fear & Greed Index"
@@ -1378,8 +1155,7 @@ export function BreadthIndicators() {
             >
               <FearGreedBar fg={data.fearGreed} />
             </MetricCard>
-
-            <NaaimCard />
+            <MaBreathCard />
           </div>
 
           {/* Row 2: Secondary Breadth — Finviz screener */}
@@ -1402,10 +1178,7 @@ export function BreadthIndicators() {
             />
           )}
 
-          {/* Row 3: MA Breadth — manual entry */}
-          <MaBreathCard />
-
-          {/* Row 4: Advance / Decline (60%) + Extension from 50 SMA (40%) */}
+          {/* Row 3: Advance / Decline (60%) + Extension from 50 SMA (40%) */}
           <div className="grid grid-cols-5 gap-4 items-stretch">
             <div className="col-span-3 flex flex-col">
               <AdvDecCard />
@@ -1415,7 +1188,7 @@ export function BreadthIndicators() {
             </div>
           </div>
 
-          {/* Row 5: Industry Strength */}
+          {/* Row 4: Industry Strength */}
           <IndustryStrengthRow />
         </>
       )}

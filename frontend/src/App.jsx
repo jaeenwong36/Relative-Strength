@@ -9,7 +9,6 @@
  */
 import { useState, useEffect, useRef } from 'react'
 import { TabActiveContext } from './lib/tabActivity'
-import { MarketTape }        from './components/MarketTape'
 import { SessionDot }        from './components/SessionDot'
 import { Landing }           from './components/Landing'
 import { PanelEdges }        from './components/PanelEdges'
@@ -83,7 +82,6 @@ export default function App() {
   // Only the tab content follows --panel-w (see PanelEdges for the drag); the header stays locked.
   const resizable = RESIZABLE_TABS.has(activeTab)
   const shellWidth  = 'w-[min(var(--panel-w),100%)]'
-  const headerWidth = 'w-full'   // locked edge to edge; only the content below resizes
 
   const dashboard = (
     <div
@@ -91,12 +89,9 @@ export default function App() {
       className="min-h-screen bg-gray-900 text-white"
       style={{ '--panel-w': resizable ? panelWidthVar(panelW) : FIXED_SHELL_W }}
     >
-      {/* Sticky header: market tape + brand bar + tab nav */}
+      {/* Sticky header: brand bar + tab nav, locked edge to edge (only the content below resizes) */}
       <header className="sticky top-0 z-20 bg-gray-900/95 backdrop-blur-sm border-b border-gray-800">
-        <div className="animate-settle-in" style={{ animationDelay: '80ms' }}>
-          <MarketTape shellWidth={headerWidth} />
-        </div>
-        <div className={`${headerWidth} mx-auto px-4 sm:px-6`}>
+        <div className="w-full mx-auto px-4 sm:px-6">
           {/* Brand bar */}
           <div className="animate-settle-in flex items-center justify-between py-3" style={{ animationDelay: '140ms' }}>
             <div className="flex items-center gap-2.5">
@@ -145,7 +140,7 @@ export default function App() {
         {TABS.filter((t) => visited.has(t.id)).map(({ id, component: Tab }) => (
           <div key={id} hidden={id !== activeTab} className="animate-tab-in">
             <TabActiveContext.Provider value={id === activeTab}>
-              <Tab />
+              <Tab openTab={openTab} />
             </TabActiveContext.Provider>
           </div>
         ))}

@@ -2,10 +2,14 @@
 import { createChart, CandlestickSeries } from 'lightweight-charts'
 import { useFlash } from '../hooks/useFlash'
 import { FlashOverlay } from './cells'
+import { chartQueue } from '../lib/fetchQueue'
+import { relPerf1m, atrIndex } from '../lib/macroStats'
 
 const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:3000'
 
 const YIELD_SYMBOLS = new Set(['^TNX', '^IRX', '^TYX'])
+
+const ATR_BAR_RANGE = 8   // the ATR index bar runs from -8 to +8, zero in the middle
 
 function formatPrice(symbol, price) {
   if (price == null) return '—'
@@ -25,10 +29,10 @@ function formatChange(changePercent) {
   return `${sign}${changePercent.toFixed(2)}%`
 }
 
-function CandleMiniChart({ symbol }) {
+function CandleMiniChart({ symbol, onBars, barsKey }) {
   const containerRef = useRef(null)
   const chartRef     = useRef(null)
-  const loadedRef    = useRef(false)   // ref avoids re-render that destroys the chart
+  const seriesRef    = useRef(null)
   const [visible, setVisible] = useState(false)
 
   // Only initialise once the card enters the viewport
@@ -44,8 +48,7 @@ function CandleMiniChart({ symbol }) {
   }, [])
 
   useEffect(() => {
-    if (!visible || loadedRef.current || !containerRef.current) return
-    loadedRef.current = true
+    if (!visible || !containerRef.current) return
 
     const container = containerRef.current
 
@@ -85,16 +88,8 @@ function CandleMiniChart({ symbol }) {
       wickDownColor:   '#ef4444',
     })
 
-    chartRef.current = chart
-
-    fetch(`${API_BASE}/api/chart-data?symbol=${encodeURIComponent(symbol)}&interval=1d&period=3mo`)
-      .then(r => r.json())
-      .then(({ data }) => {
-        if (!Array.isArray(data) || data.length === 0) return
-        candle.setData(data.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })))
-        chart.timeScale().fitContent()
-      })
-      .catch(() => {})
+    chartRef.current  = chart
+    seriesRef.current = candle
 
     const ro = new ResizeObserver(() => {
       if (containerRef.current && chartRef.current)
@@ -105,16 +100,70 @@ function CandleMiniChart({ symbol }) {
     return () => {
       ro.disconnect()
       chart.remove()
-      chartRef.current = null
-      loadedRef.current = false
+      chartRef.current  = null
+      seriesRef.current = null
     }
   }, [visible, symbol])
+
+  // Separate from the chart itself, so Refresh (barsKey) replaces the candles without rebuilding it.
+  // Declared after the effect above, so the series exists by the time this runs.
+  useEffect(() => {
+    if (!visible) return
+    let cancelled = false
+    chartQueue(() => cancelled
+      ? Promise.resolve({})
+      : fetch(`${API_BASE}/api/chart-data?symbol=${encodeURIComponent(symbol)}&interval=1d&period=3mo`).then(r => r.json()))
+      .then(({ data }) => {
+        if (cancelled || !seriesRef.current || !Array.isArray(data) || data.length === 0) return
+        seriesRef.current.setData(data.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })))
+        chartRef.current.timeScale().fitContent()
+        onBars?.(data)
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [visible, symbol, onBars, barsKey])
 
   return <div ref={containerRef} className="w-full h-44 mt-3" />
 }
 
-export function TickerCard({ symbol, quote, onClick, chartsReady = true }) {
+const tone = (v) => (v == null ? 'text-gray-600' : v >= 0 ? 'text-emerald-400' : 'text-red-400')
+
+/** 1M vs RSP and the ATR index, from the same daily bars the mini chart draws. */
+function RelativeStats({ bars, rspBars }) {
+  const rel = relPerf1m(bars, rspBars)
+  const atr = atrIndex(bars)
+  const at  = atr == null ? 0 : Math.max(-ATR_BAR_RANGE, Math.min(ATR_BAR_RANGE, atr))
+
+  return (
+    <div className="mt-2 space-y-1 text-[11px]">
+      <div className="flex items-center justify-between">
+        <span className="text-gray-500">1M / RSP</span>
+        <span className={`font-mono font-medium tabular-nums ${tone(rel)}`}>
+          {rel == null ? '—' : `${rel >= 0 ? '+' : ''}${rel.toFixed(1)}%`}
+        </span>
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="text-gray-500 shrink-0">ATR index</span>
+        <span className="relative flex-1 h-1 rounded-full bg-gray-700" aria-hidden="true">
+          <span className="absolute left-1/2 -top-0.5 h-2 w-px bg-gray-500" />
+          {atr != null && (
+            <span
+              className={`absolute -top-0.5 h-2 w-0.5 -translate-x-1/2 ${atr >= 0 ? 'bg-emerald-400' : 'bg-red-400'}`}
+              style={{ left: `${50 + (at / ATR_BAR_RANGE) * 50}%` }}
+            />
+          )}
+        </span>
+        <span className={`font-mono font-medium tabular-nums shrink-0 ${tone(atr)}`}>
+          {atr == null ? '—' : atr.toFixed(2)}
+        </span>
+      </div>
+    </div>
+  )
+}
+
+export function TickerCard({ symbol, quote, onClick, chartsReady = true, rspBars, barsKey }) {
   const isPositive = (quote?.changePercent ?? 0) >= 0
+  const [bars, setBars] = useState(null)
 
   const priceFlash   = useFlash(quote?.price, symbol)
   const chgFlash     = useFlash(quote?.changePercent, symbol)
@@ -162,7 +211,7 @@ export function TickerCard({ symbol, quote, onClick, chartsReady = true }) {
         </div>
       </div>
 
-      {chartsReady ? <CandleMiniChart symbol={symbol} /> : <div className="w-full h-44 mt-3 bg-gray-700/40 rounded animate-pulse" />}
+      {chartsReady ? <CandleMiniChart symbol={symbol} onBars={setBars} barsKey={barsKey} /> : <div className="w-full h-44 mt-3 bg-gray-700/40 rounded animate-pulse" />}
 
       <div className="flex gap-1 mt-2">
         {[
@@ -188,6 +237,8 @@ export function TickerCard({ symbol, quote, onClick, chartsReady = true }) {
           </div>
         ))}
       </div>
+
+      <RelativeStats bars={bars} rspBars={rspBars} />
     </div>
   )
 }
