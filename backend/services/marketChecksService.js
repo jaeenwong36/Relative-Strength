@@ -11,7 +11,7 @@
 import { getChartData }                    from './chartDataService.js'
 import { getTrades }                       from './tradeLogService.js'
 import { getStocksMap, getDataFetchedAt }  from './universeService.js'
-import { num, nyParts, summarizeTrade, isRateLimitError } from './commentaryCalc.js'
+import { num, nyParts, summarizeTrade, isRateLimitError } from './tradeMath.js'
 import { emaCross, weeklySlope, weekOf, isStale, recentTradeCheck, TRADE_SAMPLE, MIN_WINNERS } from './marketChecksCalc.js'
 
 const SYMBOLS = ['SPY', 'QQQ']

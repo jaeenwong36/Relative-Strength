@@ -2,7 +2,7 @@
  * SessionDot.jsx
  * --------------
  * Small pinging status dot for the current US equity session (see
- * useMarketSession) — shared between the app header and the Landing nav.
+ * useMarketSession), shown in the app header.
  */
 
 const SESSION_DOT = {

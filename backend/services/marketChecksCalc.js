@@ -6,11 +6,11 @@
  *
  * Bars = { time (unix seconds), open, high, low, close }[], ascending.
  */
-import { ema, num, nyParts, daysBetween, summarizeTrade } from './commentaryCalc.js'
+import { ema, num, nyParts, daysBetween, summarizeTrade } from './tradeMath.js'
 
 export const MIN_R          = 0.5  // a trade inside ±0.5R is slippage, not a result
 export const TRADE_SAMPLE   = 20   // newest meaningful trades looked at
-export const MIN_WINNERS    = 9    // "more than 8" of them must be profitable
+export const MIN_WINNERS    = 7    // at least 7 of them must be profitable
 export const STALE_AFTER_DAYS = 4  // covers a holiday weekend
 
 /** EMA9 above EMA21 on the closes. */

@@ -20,7 +20,7 @@ Progress: after each chunk the script prints `PROGRESS <done> <total>` to
 stderr so the Node background runner can report live progress.
 
 This is the dashboard's single heavy yfinance pull: it fetches metrics for the
-UNION of (a) the >=$800M stock list, (b) every Sector + Theme ETF, (c) their
+UNION of (a) the >=$1B stock list, (b) every Sector + Theme ETF, (c) their
 holdings (full lists from issuer daily files — SSGA/Global X/ARK — else
 yfinance top-10; see holdings_sources.py), and (d) the trade-log
 symbols, and also builds the ETF "structure" (sector/theme membership + AUM).
@@ -484,7 +484,7 @@ def main():
         return _quick_refresh(argv)
     limit = _parse_limit(argv)
 
-    # 1. >=$800M stock list (the Universe-tab membership)
+    # 1. >=$1B stock list (the Universe-tab membership)
     universe = _resolve_universe(argv)
     if limit:
         universe = universe[:limit]

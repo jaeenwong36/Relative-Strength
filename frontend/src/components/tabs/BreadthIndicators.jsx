@@ -2,8 +2,8 @@
  * BreadthIndicators.jsx  —  "Breadth Indicators" tab
  * ---------------------------------------------------
  * Layout (top → bottom):
- *   Row 1 (half/half): Fear & Greed bar | % Above Moving Averages (S5FD/S5TW/S5FI/S5TH)
- *   Row 2 (full):      Stockbee Market Monitor
+ *   Row 1 (half/half): Fear & Greed dial | % Above Moving Averages (S5FD/S5TW/S5FI/S5TH)
+ *   Row 2 (full):      Stockbee Market Monitor (click: components/StockbeeView.jsx)
  *   Row 3:             Advance/Decline (60%) | Extension from 50 SMA (40%)
  *   Row 4:             Industry Strength
  *
@@ -22,6 +22,7 @@ import { useUniverse } from '../../hooks/useUniverse'
 import { useOnActivate } from '../../lib/tabActivity'
 import { useExpandFrom, rowReveal, fillReveal, originOf } from '../../lib/expandFrom'
 import { ChartModal } from '../ChartModal'
+import { StockbeeView } from '../StockbeeView'
 
 const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:3000'
 
@@ -122,57 +123,64 @@ function MetricCard({ title, subtitle, children, className = '', onClick }) {
   )
 }
 
-// ── 1. Fear & Greed — horizontal gradient bar ────────────────────────────────
+// ── 1. Fear & Greed — half-circle dial ───────────────────────────────────────
 
-function FearGreedBar({ fg }) {
+// Same bands as fgColor / fgLabel.
+const FG_ZONES = [[0, 25], [25, 45], [45, 55], [55, 75], [75, 100]]
+
+// Point on the dial: 0 is the left end, 100 the right.
+function dialPoint(v) {
+  const angle = Math.PI * (1 - v / 100)
+  return [120 + 100 * Math.cos(angle), 116 - 100 * Math.sin(angle)]
+}
+
+function FearGreedDial({ fg }) {
   const value = fg?.value
   const color = fgColor(value)
-  const label = fgLabel(value)
-  const pct   = value != null ? Math.min(100, Math.max(0, value)) : null
+  const at    = value != null ? Math.min(100, Math.max(0, value)) : null
+  const zone  = FG_ZONES.findIndex(([, to]) => at != null && at <= to)
+  const [x, y] = dialPoint(at ?? 0)
 
   return (
-    <div>
-      {/* Value + comparison stats */}
-      <div className="flex items-start justify-between mb-4">
-        <div>
-          <span className="text-5xl font-bold tabular-nums leading-none" style={{ color }}>
-            {value != null ? Math.round(value) : '—'}
-          </span>
-          <div className="text-sm font-semibold mt-1.5" style={{ color }}>{label}</div>
-        </div>
-        <div className="text-right space-y-1.5 mt-1">
-          {[
-            { l: 'Prev Close', v: fg?.prevClose   },
-            { l: '1W Ago',     v: fg?.oneWeekAgo  },
-            { l: '1M Ago',     v: fg?.oneMonthAgo },
-          ].map(({ l, v }) => (
-            <div key={l} className="flex items-center justify-end gap-2">
-              <span className="text-[10px] text-gray-700">{l}</span>
-              <span className="text-sm font-semibold tabular-nums w-7 text-right"
-                    style={{ color: fgColor(v) }}>
-                {v != null ? Math.round(v) : '—'}
-              </span>
+    <div className="flex-1 flex flex-col">
+      <div className="flex-1 flex flex-col items-center justify-center">
+        <div className="relative w-full max-w-[320px]">
+          <svg viewBox="0 0 240 126" className="w-full" aria-hidden="true">
+            {FG_ZONES.map(([from, to], i) => (
+              <path key={from} fill="none" strokeWidth="14" stroke={fgColor(to)} opacity={i === zone ? 1 : 0.25}
+                    d={`M ${dialPoint(from + 0.6)} A 100 100 0 0 1 ${dialPoint(to - 0.6)}`} />
+            ))}
+            {at != null && <circle cx={x} cy={y} r="8" fill="#fff" stroke="#1f2937" strokeWidth="3" />}
+          </svg>
+          <div className="absolute inset-x-0 bottom-0 text-center">
+            <div className="text-6xl font-bold font-mono tabular-nums leading-none" style={{ color }}>
+              {value != null ? Math.round(value) : '—'}
             </div>
-          ))}
+            <div className="text-sm font-semibold mt-1" style={{ color }}>{fgLabel(value)}</div>
+          </div>
+        </div>
+        <div className="flex justify-between w-full max-w-[320px] text-[10px] text-gray-500 mt-1.5">
+          <span>0 · Extreme Fear</span>
+          <span>Extreme Greed · 100</span>
         </div>
       </div>
 
-      {/* Gradient bar + white cursor */}
-      <div className="relative h-3 rounded-full"
-           style={{ background: 'linear-gradient(to right, #dc2626 0%, #f97316 25%, #eab308 50%, #84cc16 75%, #22c55e 100%)' }}>
-        {pct != null && (
-          <div
-            className="absolute top-1/2 -translate-y-1/2 w-1.5 h-5 rounded-full bg-white shadow ring-2 ring-white/20 transition-all duration-700"
-            style={{ left: `clamp(3px, calc(${pct}% - 3px), calc(100% - 6px))` }}
-          />
-        )}
-      </div>
-      <div className="flex justify-between text-[9px] text-gray-700 mt-1.5">
-        <span>Extreme Fear</span>
-        <span>Fear</span>
-        <span>Neutral</span>
-        <span>Greed</span>
-        <span>Extreme Greed</span>
+      <div className="grid grid-cols-3 gap-2 mt-4">
+        {[
+          { l: 'Prev close',  v: fg?.prevClose   },
+          { l: '1 week ago',  v: fg?.oneWeekAgo  },
+          { l: '1 month ago', v: fg?.oneMonthAgo },
+        ].map(({ l, v }) => (
+          <div key={l} className="bg-gray-900 border border-gray-700 rounded-lg px-3 py-2">
+            <div className="text-[11px] text-gray-500">{l}</div>
+            <div className="flex flex-wrap items-baseline gap-x-2.5">
+              <span className="text-4xl font-bold font-mono tabular-nums" style={{ color: fgColor(v) }}>
+                {v != null ? Math.round(v) : '—'}
+              </span>
+              <span className="ml-auto text-sm font-semibold text-gray-300">{fgLabel(v)}</span>
+            </div>
+          </div>
+        ))}
       </div>
 
       {fg?.error && (
@@ -302,7 +310,7 @@ function SecondaryBreadthRow({ data, loading, error, onRefresh, onOpenHistory, r
 
   if (loading) {
     return (
-      <MetricCard title="Stockbee Market Monitor" onClick={onOpenHistory} subtitle="stockbee.blogspot.com · click to see history">
+      <MetricCard title="Stockbee Market Monitor" onClick={onOpenHistory} subtitle="stockbee.blogspot.com · click for graphs and history">
         <div className="h-24 bg-gray-700 rounded animate-pulse" />
       </MetricCard>
     )
@@ -310,7 +318,7 @@ function SecondaryBreadthRow({ data, loading, error, onRefresh, onOpenHistory, r
 
   if (error) {
     return (
-      <MetricCard title="Stockbee Market Monitor" onClick={onOpenHistory} subtitle="stockbee.blogspot.com · click to see history">
+      <MetricCard title="Stockbee Market Monitor" onClick={onOpenHistory} subtitle="stockbee.blogspot.com · click for graphs and history">
         <p className="text-xs text-red-400">{error}</p>
       </MetricCard>
     )
@@ -327,7 +335,7 @@ function SecondaryBreadthRow({ data, loading, error, onRefresh, onOpenHistory, r
     <MetricCard
       title="Stockbee Market Monitor"
       onClick={onOpenHistory}
-      subtitle={asOfDate ? `as of ${asOfDate} · stockbee.blogspot.com · click to see history` : 'stockbee.blogspot.com · click to see history'}
+      subtitle={asOfDate ? `as of ${asOfDate} · stockbee.blogspot.com · click for graphs and history` : 'stockbee.blogspot.com · click for graphs and history'}
     >
       {!hasData ? (
         <p className="text-xs text-gray-600">No data — click Refresh to load</p>
@@ -371,23 +379,14 @@ function SecondaryBreadthRow({ data, loading, error, onRefresh, onOpenHistory, r
 
 // ── 4. MA Breadth — auto from Universe Data (S5FD / S5TW / S5FI / S5TH) ────
 
-function SecondaryBreadthHistoryModal({ history, onClose }) {
+// The daily table at the bottom of the Stockbee view. `history` is every day held.
+function HistoryTable({ history }) {
+  const [shown, setShown] = useState(250)
   const rows = secondaryHistoryRows(history)
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-gray-950/75 px-4 py-6">
-      <div className="w-full max-w-[95vw] max-h-[90vh] overflow-hidden bg-gray-800 border border-gray-700 rounded-xl shadow-2xl">
-        <div className="sticky top-0 z-10 flex items-center justify-between bg-gray-800 border-b border-gray-700 px-5 py-4">
-          <div>
-            <h2 className="text-lg font-semibold text-white">Stockbee Market Monitor — History</h2>
-            <p className="text-xs text-gray-600 mt-0.5">{rows.length} trading days · source: stockbee.blogspot.com/p/mm.html</p>
-          </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg text-gray-500 hover:text-gray-200 hover:bg-gray-700 transition-colors" aria-label="Close">
-            <CloseIcon />
-          </button>
-        </div>
-
-        <div className="max-h-[calc(90vh-76px)] overflow-auto">
+    <div className="bg-gray-800 border border-gray-700 rounded-xl overflow-hidden">
+        <div className="max-h-[70vh] overflow-auto">
           <table className="w-full border-collapse text-xs">
             <thead className="sticky top-0 z-10">
               <tr className="bg-gray-950 text-gray-300">
@@ -410,7 +409,7 @@ function SecondaryBreadthHistoryModal({ history, onClose }) {
               </tr>
             </thead>
             <tbody>
-              {rows.map(({ date, perf }) => (
+              {rows.slice(0, shown).map(({ date, perf }, i) => (
                 <tr key={date} className="odd:bg-gray-900/80 even:bg-gray-900/45">
                   <td className="px-3 py-1.5 font-semibold text-gray-200 border border-gray-800 whitespace-nowrap">
                     {fmtHistoryDate(date)}
@@ -418,9 +417,16 @@ function SecondaryBreadthHistoryModal({ history, onClose }) {
                   {ALL_HISTORY_BADGES.map(({ key, dir, tiers, fmt }) => {
                     const v          = perf?.[key]
                     const colorClass = historyColorStockbee(v, dir, tiers)
+                    const before     = key === 'spValue' ? rows[i + 1]?.perf?.spValue : null
+                    const move       = v != null && before ? (v / before - 1) * 100 : null
                     return (
                       <td key={key} className={`px-2 py-1.5 text-center font-mono tabular-nums border border-gray-800 ${colorClass}`}>
                         {v != null ? fmtBadgeValue(v, fmt) : ''}
+                        {move != null && (
+                          <span className={`ml-1.5 ${move >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                            ({move >= 0 ? '+' : ''}{move.toFixed(2)}%)
+                          </span>
+                        )}
                       </td>
                     )
                   })}
@@ -428,8 +434,13 @@ function SecondaryBreadthHistoryModal({ history, onClose }) {
               ))}
             </tbody>
           </table>
+          {shown < rows.length && (
+            <button onClick={() => setShown(shown + 250)}
+                    className="w-full py-2 text-xs text-gray-400 hover:bg-gray-700 transition-colors">
+              Show 250 more ({(rows.length - shown).toLocaleString('en-US')} older sessions)
+            </button>
+          )}
         </div>
-      </div>
     </div>
   )
 }
@@ -1032,8 +1043,9 @@ export function BreadthIndicators() {
   const [secLoading,     setSecLoading]     = useState(true)
   const [secError,       setSecError]       = useState(null)
   const [secPartialFail, setSecPartialFail] = useState(false)
-  const [secHistory,     setSecHistory]     = useState([])
   const [showSecHistory, setShowSecHistory] = useState(false)
+
+  const closeSecHistory = useCallback(() => setShowSecHistory(false), [])
 
   // Secondary breadth manual refresh state
   const [secRefreshing,   setSecRefreshing]   = useState(false)
@@ -1047,7 +1059,6 @@ export function BreadthIndicators() {
       .then(json => {
         setSecData(json.data)
         setSecPartialFail(json.hasPartialFailure ?? false)
-        setSecHistory(json.history ?? [])
         setSecLoading(false)
       })
       .catch(err => { setSecError(err.message); setSecLoading(false) })
@@ -1075,9 +1086,6 @@ export function BreadthIndicators() {
       const body = await res.json().catch(() => ({}))
 
       if (res.status === 429 && body.retryAfterSecs) {
-        if (body.history) {
-          setSecHistory(body.history)
-        }
         setSecCooldownEnd(Date.now() + body.retryAfterSecs * 1000)
         setSecRefreshMsg({ type: 'cooldown' })
         return
@@ -1086,9 +1094,6 @@ export function BreadthIndicators() {
       if (body.data) {
         setSecData(body.data)
         setSecPartialFail(body.hasPartialFailure ?? false)
-      }
-      if (body.history) {
-        setSecHistory(body.history)
       }
 
       if (body.error) {
@@ -1151,9 +1156,10 @@ export function BreadthIndicators() {
           <div className="grid lg:grid-cols-2 gap-4">
             <MetricCard
               title="Fear & Greed Index"
-              subtitle="CNN composite of 7 market indicators · 0 = Extreme Fear · 100 = Extreme Greed"
+              subtitle="CNN composite of 7 market indicators"
+              className="flex flex-col"
             >
-              <FearGreedBar fg={data.fearGreed} />
+              <FearGreedDial fg={data.fearGreed} />
             </MetricCard>
             <MaBreathCard />
           </div>
@@ -1172,10 +1178,16 @@ export function BreadthIndicators() {
           />
 
           {showSecHistory && (
-            <SecondaryBreadthHistoryModal
-              history={secHistory}
-              onClose={() => setShowSecHistory(false)}
-            />
+            <StockbeeView
+              onClose={closeSecHistory}
+              onRefresh={handleSecRefresh}
+              refreshing={secRefreshing}
+              refreshMsg={secRefreshMsg}
+              cooldownLeft={secCooldownLeft}
+              version={secData?.fetchedAt}
+            >
+              {rows => <HistoryTable history={rows} />}
+            </StockbeeView>
           )}
 
           {/* Row 3: Advance / Decline (60%) + Extension from 50 SMA (40%) */}

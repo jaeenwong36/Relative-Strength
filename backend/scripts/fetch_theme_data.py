@@ -61,7 +61,7 @@ from fetch_sector_data import (
 MIN_AUM = 100_000_000  # $100M
 HOLDINGS_PER_ETF = 10
 
-# Curated thematic ETF universe (170 entries; AUM filter prunes anything <$100M)
+# Curated thematic ETF universe (177 entries; AUM filter prunes anything <$100M)
 # Tuple form: (ticker, description, theme label)
 THEME_ETFS = [
     ("NANC", "Stocks disclosed as purchases by Democratic lawmakers and spouses", "Political"),
@@ -235,6 +235,13 @@ THEME_ETFS = [
     ("SVOL", "Short-VIX-futures strategy combined with a Treasury-bill income portfolio", "Volatility Optimization & Futures Strategy"),
     ("VEGI", "Global companies engaged in agricultural production across developed and emerging markets", "Agriculture"),
     ("WEED", "Cannabis and hemp ecosystem companies via equity and swap exposure", "Cannabis"),
+    ("EUV", "Lithography, semiconductor-photonics and related chip-equipment companies", "Semiconductors"),
+    ("SIX", "Concentrated exposure to six mega-cap technology leaders", "Mega-Cap Technology"),
+    ("AIPO", "AI infrastructure companies and the power supply behind them", "AI"),
+    ("DTCR", "Data-center owners, operators and digital-infrastructure suppliers", "Data Centers"),
+    ("IGPT", "AI and next-generation software companies", "AI"),
+    ("ROBT", "Artificial-intelligence and robotics companies selected from the Nasdaq index", "Robotics"),
+    ("WTAI", "Companies enabling or benefiting from artificial intelligence", "AI"),
 ]
 
 

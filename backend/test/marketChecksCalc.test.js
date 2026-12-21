@@ -58,9 +58,9 @@ test('tradeR: falls back to stopLoss only when initialStopLoss is absent', () =>
 
 const many = (n, exit, date) => Array.from({ length: n }, () => trade(exit, { date }))
 
-test('recentTradeCheck: 9 winners of 20 passes, 8 fails', () => {
-  assert.deepEqual(recentTradeCheck([...many(9, 110), ...many(11, 90)], {}, '2026-04-01'), { pass: true, winners: 9, sample: 20 })
-  assert.equal(recentTradeCheck([...many(8, 110), ...many(12, 90)], {}, '2026-04-01').pass, false)
+test('recentTradeCheck: 7 winners of 20 passes, 6 fails', () => {
+  assert.deepEqual(recentTradeCheck([...many(7, 110), ...many(13, 90)], {}, '2026-04-01'), { pass: true, winners: 7, sample: 20 })
+  assert.equal(recentTradeCheck([...many(6, 110), ...many(14, 90)], {}, '2026-04-01').pass, false)
 })
 
 test('recentTradeCheck: scratches are skipped and it reaches further back, newest entry first', () => {

@@ -2,13 +2,15 @@
 
 ## Summary
 
-A personal market research dashboard built with React and Node.js. It pulls live data from Yahoo Finance via Python (yfinance) and presents it across five tabs: Macro Overview, Sector Strength, Theme Tracker, Breadth Indicators, and Trade Log.
+A personal market research dashboard built with React and Node.js. It pulls live data from Yahoo Finance via Python (yfinance) and presents it across seven tabs: Theme Tracker, Sector Strength, Universe, Movers, Macro Overview, Breadth Indicators, and Trade Log.
 
-**Macro Overview** displays major indices, commodities, crypto, volatility, rates, and bonds as ticker cards, each with a live TradingView Lightweight Charts mini candlestick. Clicking a card opens a full-screen chart with OHLCV candles, volume, EMA 8/21, SMA 50, and seven selectable timeframes (1m to 1w).
+**Macro Overview** opens with a market checklist, a leadership box and MA breadth, then shows major indices, commodities, crypto, volatility, rates, and bonds as ticker cards, each with a live TradingView Lightweight Charts mini candlestick, and ends with breadth, sector leadership and industry ETF panels. Clicking a card opens a full-screen chart with OHLCV candles, volume, EMA 8/21, SMA 50, and seven selectable timeframes (1m to 1w).
 
 **Sector Strength** and **Theme Tracker** rank ETFs using RS_STS — a relative strength score calculated as the PERCENTRANK of today's ETF/SPY price ratio within the last 22 daily ratios, scaled 0 to 1. A score of 1.0 means the ETF is at its strongest relative to SPY in the rolling one-month window.
 
-**Breadth Indicators** aggregates sentiment and participation data including Fear & Greed, NAAIM, advance/decline, moving-average breadth, and secondary breadth counts.
+**Universe** screens every US common stock with a market cap of $1 billion or more (about 2,500 names). **Movers** shows the day's biggest gainers and decliners side by side, grouped by industry.
+
+**Breadth Indicators** aggregates sentiment and participation data including Fear & Greed, advance/decline, moving-average breadth, and Pradeep Bonde's Stockbee Market Monitor.
 
 **Trade Log** tracks positions and calculates Van Tharp R-multiples on closed trades. Initial risk (1R) is frozen at entry as the dollar distance from entry price to initial stop loss across all add actions. Realized P&L is then divided by 1R to produce the R-multiple, giving a risk-normalized view of each trade's outcome independent of position size.
 
@@ -19,7 +21,7 @@ The app has two parts:
 - `frontend`: Vite/React browser app.
 - `backend`: Express API server that runs Python scripts to fetch market data.
 
-Most market data comes from `yfinance`. Some breadth data also comes from public web sources such as CNN, NAAIM, Finviz, and State Street files.
+Most market data comes from `yfinance`. Some breadth data also comes from public web sources such as CNN, Finviz, State Street files, the Stockbee Google Sheet, and Yahoo's stock screener.
 
 ## First-Time Setup
 
@@ -79,7 +81,8 @@ Some tabs fetch data immediately. Others start empty until you press `Refresh`.
 Expected first-run behavior:
 
 - `Macro Overview` fetches live data automatically.
-- `Breadth Indicators` fetches Fear & Greed automatically. NAAIM must be fetched from the website and manually entered in backend/scripts/fetch_breadth_data.py at line 53 on a weekly basis. Manual fields like S&P 500 breadth and advancing declining data start empty and are manually inputted daily and cached. Secondary Breadth indicators are retrieved on a daily basis via a refresh button.
+- `Breadth Indicators` fetches Fear & Greed automatically. Manual fields like S&P 500 breadth and advancing declining data start empty and are manually inputted daily and cached. The Stockbee Market Monitor is retrieved via its refresh button.
+- `Universe`, `Movers`, `Theme Tracker` and `Sector Strength` all read the Universe data. On a fresh install press `Refresh List` and then `Refresh Data` on the Universe tab (the data pull takes about 15 to 20 minutes).
 - `Sector Strength` starts empty if `backend/cache/sector_rs.json` does not exist. Press `Refresh` once.
 - `Theme Tracker` starts empty if `backend/cache/theme_tracker.json` does not exist. Press `Refresh` once.
 - `Trade Log` loads from `backend/cache/trade_log.json`. It starts empty on a fresh install. Add your first trade manually.
@@ -90,7 +93,15 @@ Manual refreshes for heavier datasets are rate-limited, usually to one refresh e
 
 ### Macro Overview
 
-Shows major market groups as ticker cards:
+A summary of the other tabs. It reads their cached data and never starts a data pull; `Refresh` re-reads caches and live quotes.
+
+Top boxes:
+
+- **Checklist** (score out of 5): SPY and QQQ daily 9 EMA above 21 EMA, SPY and QQQ 21-week EMA rising, and at least 7 of your last 20 meaningful trades in profit. A meaningful trade is +0.5R or better, or -0.5R or worse. A check that cannot be worked out shows a grey dash.
+- **Leadership**: the theme ETF with the best 1-month return against RSP.
+- **MA Breadth**: % of the S&P 500 above its 5, 20, 50 and 200-day averages.
+
+Below them the market groups appear as ticker cards:
 
 - US indices.
 - International indices (Selected few).
@@ -100,7 +111,7 @@ Shows major market groups as ticker cards:
 - Rates.
 - Bonds (TLT, HYG).
 
-Each card displays quote data, short performance numbers, and a TradingView Lightweight Charts mini candlestick. Click a card to open a full-screen chart modal with OHLCV candles, volume histogram, EMA 8/21, SMA 50, and seven timeframes (1m, 5m, 15m, 1h, 4h, 1d, 1w). An OHLC info bar above the chart updates in real time as you move the crosshair over any candle. Use the `Refresh` button to request fresh market data.
+Each card displays quote data, short performance numbers, and a TradingView Lightweight Charts mini candlestick. Click a card to open a full-screen chart modal with OHLCV candles, volume histogram, EMA 8/21, SMA 50, and seven timeframes (1m, 5m, 15m, 1h, 4h, 1d, 1w). An OHLC info bar above the chart updates in real time as you move the crosshair over any candle. The bottom row holds Breadth, Sector leadership (top four and bottom two sectors) and Industry ETFs (top five themes) panels.
 
 ### Theme Tracker
 
@@ -131,14 +142,28 @@ Click column headers to sort. Click a sector row to open its holdings table. Cli
 
 RS_STS is calculated as the PERCENTRANK of today's sector/SPY closing price ratio within the last 22 daily ratios (approximately one month). A value of 1.0 means the sector is at its highest relative strength versus SPY within that window; 0.0 means its lowest. Both the sector ETF and each individual holding are scored this way.
 
-### Macro Breadth Indicators
+### Universe
+
+A screener over every US common stock with a market cap of $1 billion or more, with search, price, dollar-volume and sector filters, column sorting and two column views. Click a row to lock it and see every metric; Enter opens the chart.
+
+Two buttons feed it:
+
+- `Refresh List` rebuilds the ticker list from Yahoo's stock screener (about 20 seconds). It shows how many names were added and removed ("+N / -M"), so new IPOs appear and delisted names drop out. The NASDAQ screener is not used because it blocks requests from this machine.
+- `Refresh Data` pulls prices and metrics for the whole list (about 15 to 20 minutes, runs in the background). New names only appear in the table after this step. `Quick Refresh` (about 30 seconds) overlays live prices on the cached data.
+
+ETF holdings for Theme Tracker and Sector Strength come from issuer files, a dated snapshot (`backend/scripts/manual_holdings_snapshot.json`, rebuild with `python backend/scripts/_build_holdings_snapshot.py` about once a month), or Yahoo's top 10.
+
+### Movers
+
+The day's movers from the Universe data, Positive on the left and Negative on the right, each half of the screen. Stocks are grouped by industry (or sector) and each ticker shows its hits (`|1D %| x 10`). Groups are ranked by total hits. Use `Min move %` to set the floor for a mover. Click a ticker to open its chart.
+
+### Breadth Indicators
 
 Shows broad market risk and participation indicators:
 
-- Fear & Greed meter.
-- NAAIM exposure meter.
+- Fear & Greed dial, with MA breadth beside it.
 - Moving-average breadth values.
-- Secondary breadth counts from Pradeep Bonde's Market Monitor.
+- Pradeep Bonde's Stockbee Market Monitor. Click the card to open a full view with today's numbers, six graphs and a history table. The 1D, 1W and 1M buttons set the bar size and show 1, 2 and 5 years. The five years before this one are downloaded once and kept in `backend/cache/secondary_breadth_archive.json`.
 - ATR extension data.
 - Manual advance/decline entry.
 

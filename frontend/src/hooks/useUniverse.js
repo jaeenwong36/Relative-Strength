@@ -31,6 +31,7 @@ export function useUniverse() {
   const [listCount,      setListCount]      = useState(0)
   const [listUpdated,    setListUpdated]    = useState(null)
   const [listRefreshing, setListRefreshing] = useState(false)
+  const [listChanges,    setListChanges]    = useState(null)   // { added, removed } from the last list refresh
 
   const [quickRefreshing, setQuickRefreshing] = useState(false)
 
@@ -44,6 +45,7 @@ export function useUniverse() {
     if (body.error)     setError(body.error)
     if (body.list) {
       setListCount(body.list.count ?? 0)
+      setListChanges(body.list.changes ?? null)
       if (body.list.fetchedAt) setListUpdated(new Date(body.list.fetchedAt))
     }
   }, [])
@@ -106,6 +108,7 @@ export function useUniverse() {
       const body = await res.json().catch(() => ({}))
       if (body.error) setError(body.error)
       setListCount(body.count ?? 0)
+      setListChanges(body.changes ?? null)
       if (body.fetchedAt) setListUpdated(new Date(body.fetchedAt))
     } catch (err) {
       setError(err.message)
@@ -146,7 +149,7 @@ export function useUniverse() {
   return {
     data, loading, error,
     status, progress, dataUpdated,
-    listCount, listUpdated, listRefreshing,
+    listCount, listUpdated, listRefreshing, listChanges,
     quickRefreshing,
     refreshList, refreshData, quickRefresh,
   }

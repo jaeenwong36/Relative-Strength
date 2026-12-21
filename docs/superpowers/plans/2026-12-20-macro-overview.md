@@ -40,7 +40,7 @@ All paths are relative to `market-dashboard/`.
 - Test: `backend/test/marketChecksCalc.test.js`
 
 **Interfaces:**
-- Consumes from `commentaryCalc.js`: `ema(values, period)`, `num(v)` (blank → null), `nyParts(instantMs)`, `daysBetween(a, b)`, `summarizeTrade(trade, today)` → `{ open, shares, avgEntry, firstEntryDate, realizedPnl, direction }`.
+- Consumes from `tradeMath.js`: `ema(values, period)`, `num(v)` (blank → null), `nyParts(instantMs)`, `daysBetween(a, b)`, `summarizeTrade(trade, today)` → `{ open, shares, avgEntry, firstEntryDate, realizedPnl, direction }`.
 - Bars are `{ time (unix seconds), open, high, low, close }[]`, ascending.
 - Produces:
   - `MIN_R = 0.5`, `TRADE_SAMPLE = 20`, `MIN_WINNERS = 9`
@@ -153,7 +153,7 @@ test('recentTradeCheck: fewer than 20 meaningful trades is unknown', () => {
 - Test: `backend/test/marketChecksService.test.js`
 
 **Interfaces:**
-- Consumes: Task 1; `getChartData(symbol, interval)` → `{ data, stale? }` (throws when nothing cached); `getTrades()`; `getStocksMap()`, `getDataFetchedAt()`; `isRateLimitError(err)` from `commentaryCalc.js`.
+- Consumes: Task 1; `getChartData(symbol, interval)` → `{ data, stale? }` (throws when nothing cached); `getTrades()`; `getStocksMap()`, `getDataFetchedAt()`; `isRateLimitError(err)` from `tradeMath.js`.
 - Produces: `getMarketChecks({ now, fetchBars, trades, stocks, pricesAt } = {})`, each defaulting to the real service, resolving to
   `{ items: [{ id, label, pass: boolean|null, detail: string|null }], score, asOf: 'YYYY-MM-DD'|null, pricesAsOf: ISO|null }`.
 - `GET /api/market-checks` returns that object; 500 `{ error }` on failure.

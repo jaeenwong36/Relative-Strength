@@ -7,8 +7,10 @@ on any failure so callers fall back to fetch_sector_data.fetch_holdings_for_etf
 (SSGA -> yfinance top-10 -> hardcoded).
 
 Covered issuers (verified 2026-07; AdvisorShares/Tema verified 2026-09):
-  Global X      — the fund page embeds a date-stamped full-holdings CSV on
-                  assets.globalxetfs.com (two requests: page -> CSV)
+  Global X      — BROKEN since Dec 2026: the fund page no longer links the CSV (its
+                  site builds the download with a script), so fetch_globalx_holdings
+                  returns [] for every fund. Those ETFs ride the stockanalysis
+                  snapshot (where it returns 12+ names) or Yahoo's top 10.
   ARK           — fixed daily CSV per fund on assets.ark-funds.com
   AdvisorShares — fixed daily CSV per fund on advisorshares.com (MSOS)
   Tema          — fund page links a date-stamped daily CSV on temaetfs.com
@@ -45,7 +47,7 @@ UA_HEADERS = {
 GLOBALX_FUNDS = {
     "AIQ", "VPN", "DTCR", "BUG", "BOTZ", "FINX", "HERO", "DRIV",
     "LIT", "URA", "SIL", "COPX", "PAVE", "SNSR", "SHLD",
-    "ARGT", "CHIQ", "CLOU", "HYDR", "SOCL",
+    "ARGT", "CHIQ", "CLOU", "HYDR", "SOCL", "SIX",
 }
 ARK_FUNDS = {
     "ARKK": "ARK_INNOVATION_ETF_ARKK_HOLDINGS",

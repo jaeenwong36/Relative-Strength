@@ -40,17 +40,17 @@ INTERNATIONAL   [card][card][card][card][card][card]
 2. QQQ daily 9 EMA above 21 EMA
 3. SPY 21-week EMA rising (this week's value above last week's)
 4. QQQ 21-week EMA rising
-5. More than 8 of the last 20 meaningful trades in profit, i.e. at least 9 (line shows "n of 20")
+5. At least 7 of the last 20 meaningful trades in profit (line shows "n of 20"; was more than 8, changed 2026-12-21)
 
-- Daily and weekly bars come from the chart data service; EMA from the existing
-  Commentary calculation. Both use the latest price, as your chart does.
+- Daily and weekly bars come from the chart data service; EMA from the shared
+  trade-math helpers. Both use the latest price, as your chart does.
 - A **meaningful** trade is +0.5R or better, or -0.5R or worse. Smaller results are
   treated as slippage and skipped. "Last 20" = the 20 newest meaningful trades by
   entry date (reaching further back past skipped ones); same-day ties follow log order.
 - R is worked out as the Trade Log does it: P&L ÷ (|first entry price − initial SL|
   × first entry shares). A trade with no initial SL or no price has no R and is skipped.
 - Profit means P&L > 0. P&L is realized for a closed trade, and realized plus
-  unrealized for an open one. Open price is found the way Commentary does it:
+  unrealized for an open one. Open price is found the same way the old Commentary tab did:
   Universe price, then last daily close, then the price saved on the trade.
 - Fewer than 20 meaningful trades: grey "—".
 - A check that cannot be computed shows a grey "—" and does not count as a pass.
@@ -90,7 +90,7 @@ Universe data, so both sides cover the same dates.
 - Positioning box (no data) and the equal-weight sector column (no data; RS Thrust
   takes its place).
 - Intraday line charts from the screenshot; the current candle charts stay.
-- Changes to other tabs or to the landing page.
+- Changes to other tabs.
 
 ## Anti-goals
 

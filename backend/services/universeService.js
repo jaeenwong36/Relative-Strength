@@ -3,10 +3,10 @@
  * ------------------
  * Backs the Universe tab with TWO independent, separately-triggered refreshes:
  *
- *   1. LIST  — the ticker universe (all US common stocks, ~5-6k). Built from
- *              the NASDAQ Trader files only (fetch_universe_list.py). Cheap
- *              (~seconds) and Yahoo-free, so it never competes with any other
- *              data pull. Cache: universe_list.json.
+ *   1. LIST  — the ticker universe (US common stocks >= $1B, ~2.5k). Built from
+ *              Yahoo's stock screener (fetch_universe_list.py), about 20 s. It also
+ *              records which names the refresh added and removed. Cache:
+ *              universe_list.json.
  *
  *   2. DATA  — prices/metrics for the cached list (fetch_universe_data.py).
  *              Slow (~15-20 min), Yahoo-bound, run as a BACKGROUND job so the
@@ -28,6 +28,7 @@ import { fileURLToPath }                          from 'url'
 import { dirname, join }                          from 'path'
 import { readFileSync, writeFileSync, mkdirSync } from 'fs'
 import { runPython, runPythonBackground }         from './pythonRunner.js'
+import { diffLists }                              from './universeListCalc.js'
 
 const __dirname    = dirname(fileURLToPath(import.meta.url))
 const LIST_SCRIPT  = join(__dirname, '../scripts/fetch_universe_list.py')
@@ -36,12 +37,12 @@ const CACHE_DIR    = join(__dirname, '../cache')
 const LIST_FILE    = join(CACHE_DIR, 'universe_list.json')
 const DATA_FILE    = join(CACHE_DIR, 'universe.json')
 const TRADE_FILE   = join(CACHE_DIR, 'trade_log.json')
-const LIST_TIMEOUT  = 120_000     // 2 min — one screener request + parse
+const LIST_TIMEOUT  = 300_000     // 5 min — about 20 s normally; up to 150 per-name sector lookups on top
 const DATA_TIMEOUT  = 2_700_000   // 45 min — full-universe pull is slow by design
 const QUICK_TIMEOUT = 300_000     // 5 min — ~40 bulk-quote requests, no history
 
 // ── List state ───────────────────────────────────────────────────────────────
-let list       = null            // { symbols:[...], count, fetchedAt }
+let list       = null            // { symbols:[...], count, fetchedAt, changes:{added,removed} }
 let listAt     = 0
 let listStatus = 'idle'          // 'idle' | 'running' | 'error'
 let listError  = null
@@ -78,11 +79,13 @@ try {
 // ── List refresh (fast, awaited) ─────────────────────────────────────────────
 
 async function _doListFetch() {
-  const raw = await runPython(LIST_SCRIPT, [], LIST_TIMEOUT)
-  list   = { symbols: raw.symbols, count: raw.count, fetchedAt: raw.fetchedAt }
+  // The previous list is read for its sector/industry labels and to re-check names the screens missed.
+  const raw = await runPython(LIST_SCRIPT, ['--previous', LIST_FILE], LIST_TIMEOUT)
+  const changes = diffLists(list?.symbols, raw.symbols)
+  list   = { symbols: raw.symbols, count: raw.count, fetchedAt: raw.fetchedAt, changes }
   listAt = Date.now()
   writeFileSync(LIST_FILE, JSON.stringify({ data: list, cacheAt: listAt }))
-  console.log(`[universe] Ticker list updated — ${list.count} tickers`)
+  console.log(`[universe] Ticker list updated — ${list.count} tickers (+${changes.added.length} / -${changes.removed.length})`)
 }
 
 export async function refreshUniverseList() {
@@ -163,11 +166,11 @@ export async function quickRefreshUniverseData() {
 // ── State shaping ─────────────────────────────────────────────────────────────
 
 function listSummary() {
-  return { count: list?.count ?? 0, fetchedAt: listAt || null, status: listStatus, error: listError }
+  return { count: list?.count ?? 0, fetchedAt: listAt || null, status: listStatus, error: listError, changes: list?.changes ?? null }
 }
 
 // Join the current ticker list onto the cached price data: the list is the
-// source of truth for membership (so its ≥$800M cap filter and its market
+// source of truth for membership (so its ≥$1B cap filter and its market
 // cap / sector / industry apply the instant the LIST is refreshed, without
 // waiting for a full Data re-pull). Only stocks present in BOTH the list and
 // the price cache are shown. Memoised on (listAt, cacheAt) since GET is polled.
