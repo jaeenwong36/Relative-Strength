@@ -20,13 +20,13 @@ import { getBreadthData } from './services/breadthDataService.js'
 import { getAdvDec } from './services/advDecService.js'
 import { getNaaim, setNaaim, clearNaaim }     from './services/naaimService.js'
 import { getMaBreath } from './services/maBreathService.js'
-import { getSecondaryBreadth, refreshSecondaryBreadth } from './services/secondaryBreadthService.js'
+import { getMarketChecks } from './services/marketChecksService.js'
+import { getSecondaryBreadth, refreshSecondaryBreadth, getBreadthHistory } from './services/secondaryBreadthService.js'
 import { getSectorRS, refreshSectorRS }               from './services/sectorRSService.js'
 import { getThemeTracker, refreshThemeTracker }       from './services/themeTrackerService.js'
 import { getUniverse, refreshUniverseList, refreshUniverseData, quickRefreshUniverseData } from './services/universeService.js'
 import { refreshTradeQuotes }                         from './services/tradeQuoteService.js'
 import { getTrades, setTrades }                       from './services/tradeLogService.js'
-import { getCommentary, generateCommentary }          from './services/commentaryService.js'
 
 const app  = express()
 const PORT = process.env.PORT || 3000
@@ -40,7 +40,10 @@ app.use((req, res, next) => {
   next()
 })
 
-app.use(express.json({ limit: '5mb' }))   // trade log is POSTed whole; Express's 100kb default silently rejected saves
+// TRADE LOG SAVE LIMIT — the trade log is POSTed whole, and saves over this are rejected (Express's 100kb
+// default once did that silently). If you change it, change SAVE_LIMIT_MB in
+// frontend/src/components/tabs/MySetups.jsx too (it drives the 90% warning), then restart the backend.
+app.use(express.json({ limit: '5mb' }))
 
 // ── Routes ───────────────────────────────────────────────────────────────────
 
@@ -101,6 +104,16 @@ app.get('/api/ma-breadth', (req, res) => {
   res.json(getMaBreath())
 })
 
+// Macro Overview checklist — index EMAs + the last 20 meaningful trades
+app.get('/api/market-checks', async (req, res) => {
+  try {
+    res.json(await getMarketChecks())
+  } catch (err) {
+    console.error('[market-checks]', err.message)
+    res.status(500).json({ error: err.message })
+  }
+})
+
 // Secondary breadth — Finviz NYSE performance counts + ATR extension
 app.get('/api/secondary-breadth', async (req, res) => {
   try {
@@ -109,6 +122,11 @@ app.get('/api/secondary-breadth', async (req, res) => {
     console.error('[secondary-breadth]', err.message)
     res.status(500).json({ error: err.message })
   }
+})
+
+// Every day of Stockbee data held (the past five years once downloaded)
+app.get('/api/secondary-breadth/history', (req, res) => {
+  res.json(getBreadthHistory())
 })
 
 // NAAIM Exposure Index — manually entered
@@ -193,7 +211,7 @@ app.get('/api/universe', (req, res) => {
   }
 })
 
-// LIST refresh — rebuild the ticker universe from NASDAQ Trader files (fast, Yahoo-free)
+// LIST refresh — rebuild the ticker universe from Yahoo's stock screener (about 20 s)
 app.post('/api/universe/list/refresh', async (req, res) => {
   try {
     res.json(await refreshUniverseList())
@@ -245,20 +263,6 @@ app.post('/api/trade-quotes/refresh', async (req, res) => {
   } catch (err) {
     console.error('[trade-quotes refresh]', err.message)
     res.status(500).json({ error: err.message })
-  }
-})
-
-// Commentary — on-demand AI market read (OpenAI); journal in cache/commentary.json
-app.get('/api/commentary', (req, res) => {
-  res.json(getCommentary())
-})
-
-app.post('/api/commentary/generate', async (req, res) => {
-  try {
-    res.json(await generateCommentary({ staleOverride: req.body?.staleOverride === true }))
-  } catch (err) {
-    console.error('[commentary generate]', err.message)
-    res.status(err.status ?? 500).json({ error: err.message, ...(err.extra ?? {}) })
   }
 })
 

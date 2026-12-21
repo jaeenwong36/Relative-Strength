@@ -1,8 +1,8 @@
 /**
  * Movers.jsx  —  "Movers" tab
  * ----------------------------
- * Day's movers grouped by industry (or sector), split into Positive / Negative
- * sections, in a "hits" layout: each ticker is a chip showing its hits, and each
+ * Day's movers grouped by industry (or sector), Positive and Negative side by side
+ * (strength and weakness on one screen), in a "hits" layout: each ticker is a chip showing its hits, and each
  * industry shows the SUM of its hits. Industries are ranked by total hits, so the
  * groups with the biggest aggregate move on the day bubble to the top.
  *
@@ -39,10 +39,58 @@ function Seg({ value, set, options }) {
   )
 }
 
+const STYLE = {
+  up: {
+    card: 'border-emerald-900/50', head: 'text-emerald-400', hit: 'text-emerald-400/70',
+    chip: 'bg-emerald-950/60 border-emerald-800/50 text-emerald-200 hover:bg-emerald-900/60',
+    title: 'Positive', noun: 'gainers',
+  },
+  down: {
+    card: 'border-red-900/50', head: 'text-red-400', hit: 'text-red-400/70',
+    chip: 'bg-red-950/60 border-red-900/50 text-red-200 hover:bg-red-900/60',
+    title: 'Negative', noun: 'decliners',
+  },
+}
+
+// One side of the page: its industry/sector cards, ranked by total hits.
+function MoverColumn({ side, groups, minMove, onChart }) {
+  const c = STYLE[side]
+  return (
+    <div className="min-w-0 space-y-3">
+      <h2 className={`text-sm font-semibold ${c.head}`}>{c.title}</h2>
+      {groups.length === 0 && (
+        <div className="flex items-center justify-center py-12 text-center bg-gray-800 rounded-xl border border-gray-700">
+          <p className="text-gray-500 text-sm">No {c.noun} above {minMove || 0}% — lower the threshold.</p>
+        </div>
+      )}
+      {groups.map((g) => (
+        <div key={g.name} className={`rounded-xl border ${c.card} bg-gray-900/40 overflow-hidden`}>
+          <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-800/70">
+            <span className={`font-semibold text-sm ${c.head}`}>{g.name}</span>
+            <span className="text-xs font-mono text-gray-500">{g.total.toLocaleString()} hits</span>
+          </div>
+          <div className="flex flex-wrap gap-2 p-3">
+            {g.stocks.map((s) => (
+              <button
+                key={s.symbol}
+                onClick={() => onChart(s)}
+                title={`${s.name} · ${fmtPct(s.perf1d)}`}
+                className={`inline-flex items-baseline gap-1.5 rounded-md border px-2.5 py-1 text-sm transition-colors ${c.chip}`}
+              >
+                <span className="font-bold font-mono">{s.symbol}</span>
+                <span className={`text-xs tabular-nums ${c.hit}`}>{s.hits}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 export function Movers() {
   const { data, loading, error, dataUpdated } = useUniverse()
 
-  const [side,       setSide]       = useState('up')        // 'up' | 'down'
   const [groupBy,    setGroupBy]    = useState('industry')  // 'industry' | 'sector'
   const [minMove,    setMinMove]    = useState('3')         // % floor for a mover
   const [chartState, setChartState] = useState(null)
@@ -53,19 +101,18 @@ export function Movers() {
 
   const allRows = useMemo(() => (data?.stocks ? Object.values(data.stocks) : []), [data])
 
-  const { groups, upCount, downCount } = useMemo(() => {
+  const { upGroups, downGroups, upCount, downCount } = useMemo(() => {
     const min = parseFloat(minMove) || 0
     let up = 0, down = 0
-    const map = new Map()
+    const maps = { up: new Map(), down: new Map() }
 
     for (const r of allRows) {
       const p = r.perf1d
       if (p == null) continue
       if (p > 0) up++; else if (p < 0) down++
+      if (p === 0 || Math.abs(p) < min) continue
 
-      const wanted = side === 'up' ? p > 0 : p < 0
-      if (!wanted || Math.abs(p) < min) continue
-
+      const map = p > 0 ? maps.up : maps.down
       const g = (groupBy === 'sector' ? r.sector : r.industry) || 'Uncategorized'
       if (!map.has(g)) map.set(g, [])
       map.get(g).push({
@@ -74,25 +121,15 @@ export function Movers() {
       })
     }
 
-    const groups = [...map.entries()]
+    const rank = (map) => [...map.entries()]
       .map(([name, stocks]) => {
         stocks.sort((a, b) => b.hits - a.hits)
         return { name, stocks, total: stocks.reduce((s, x) => s + x.hits, 0) }
       })
       .sort((a, b) => b.total - a.total)
 
-    return { groups, upCount: up, downCount: down }
-  }, [allRows, side, groupBy, minMove])
-
-  const isUp = side === 'up'
-
-  // Tailwind needs literal class names, so branch rather than interpolate.
-  const cardCls   = isUp ? 'border-emerald-900/50' : 'border-red-900/50'
-  const headCls   = isUp ? 'text-emerald-400' : 'text-red-400'
-  const chipCls    = isUp
-    ? 'bg-emerald-950/60 border-emerald-800/50 text-emerald-200 hover:bg-emerald-900/60'
-    : 'bg-red-950/60 border-red-900/50 text-red-200 hover:bg-red-900/60'
-  const hitCls = isUp ? 'text-emerald-400/70' : 'text-red-400/70'
+    return { upGroups: rank(maps.up), downGroups: rank(maps.down), upCount: up, downCount: down }
+  }, [allRows, groupBy, minMove])
 
   const updatedStr = dataUpdated
     ? dataUpdated.toLocaleString('en-US', {
@@ -118,7 +155,6 @@ export function Movers() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Seg value={side}    set={setSide}    options={[{ v: 'up', label: 'Positive' }, { v: 'down', label: 'Negative' }]} />
           <Seg value={groupBy} set={setGroupBy} options={[{ v: 'industry', label: 'Industry' }, { v: 'sector', label: 'Sector' }]} />
           <label className="flex items-center gap-1.5 text-xs text-gray-500">
             Min move %
@@ -153,37 +189,13 @@ export function Movers() {
         </div>
       )}
 
-      {/* No movers above threshold */}
-      {allRows.length > 0 && groups.length === 0 && (
-        <div className="flex flex-col items-center justify-center py-12 text-center bg-gray-800 rounded-xl border border-gray-700">
-          <p className="text-gray-500 text-sm">No {isUp ? 'gainers' : 'decliners'} above {minMove || 0}% — lower the threshold.</p>
+      {/* Positive | Negative, side by side */}
+      {allRows.length > 0 && (
+        <div className="grid grid-cols-2 gap-4 items-start">
+          <MoverColumn side="up"   groups={upGroups}   minMove={minMove} onChart={openChart} />
+          <MoverColumn side="down" groups={downGroups} minMove={minMove} onChart={openChart} />
         </div>
       )}
-
-      {/* Industry/sector groups */}
-      <div className="space-y-3">
-        {groups.map((g) => (
-          <div key={g.name} className={`rounded-xl border ${cardCls} bg-gray-900/40 overflow-hidden`}>
-            <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-800/70">
-              <span className={`font-semibold text-sm ${headCls}`}>{g.name}</span>
-              <span className="text-xs font-mono text-gray-500">{g.total.toLocaleString()} hits</span>
-            </div>
-            <div className="flex flex-wrap gap-2 p-3">
-              {g.stocks.map((s) => (
-                <button
-                  key={s.symbol}
-                  onClick={() => openChart(s)}
-                  title={`${s.name} · ${fmtPct(s.perf1d)}`}
-                  className={`inline-flex items-baseline gap-1.5 rounded-md border px-2.5 py-1 text-sm transition-colors ${chipCls}`}
-                >
-                  <span className="font-bold font-mono">{s.symbol}</span>
-                  <span className={`text-xs tabular-nums ${hitCls}`}>{s.hits}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
 
       {chartState && (
         <ChartModal

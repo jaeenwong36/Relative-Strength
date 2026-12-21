@@ -1,7 +1,7 @@
 /**
  * Universe.jsx  —  "Universe" tab
  * --------------------------------
- * Full-market screener over all US common stocks (~5-6k). Virtualized grid
+ * Screener over US common stocks with a market cap of $1B or more (~2.5k). Virtualized grid
  * (only visible rows are in the DOM) with search, min-price / min-$-volume /
  * sector filters, column sorting and two column views (Key / All).
  *
@@ -117,7 +117,7 @@ function StockDetail({ row, onClose, onOpenChart }) {
 export function Universe() {
   const {
     data, loading, error, status, progress, dataUpdated,
-    listCount, listUpdated, listRefreshing, quickRefreshing,
+    listCount, listUpdated, listRefreshing, listChanges, quickRefreshing,
     refreshList, refreshData, quickRefresh,
   } = useUniverse()
   const active = useTabActive()
@@ -128,6 +128,7 @@ export function Universe() {
   const [minPrice,   setMinPrice]   = useState('')
   const [minDolM,    setMinDolM]    = useState('')   // in $ millions
   const [sector,     setSector]     = useState('')
+  const [showChanges, setShowChanges] = useState(false)   // names the last list refresh added / removed
   const [selected,   setSelected]   = useState(null) // locked row's symbol
   const [chartState, setChartState] = useState(null)
 
@@ -226,10 +227,20 @@ export function Universe() {
         <div>
           <h1 className="text-xl font-bold text-white">Universe Screener</h1>
           <p className="text-xs text-gray-400 mt-0.5 max-w-[110ch]">
-            US common stocks ≥ $800M market cap · RS_STS = where today's RS sits in its last 22 sessions (22-day RS chart; today is the colored dot) · 1M-RS = 1-month RS percentile vs universe · RS Thrust = 5-day RS rate of change · Ext = ATR-units from 50SMA · click a row to lock it (↑/↓ to move, Enter for chart, Esc to clear) · click a ticker for its chart
+            US common stocks ≥ $1B market cap · RS_STS = where today's RS sits in its last 22 sessions (22-day RS chart; today is the colored dot) · 1M-RS = 1-month RS percentile vs universe · RS Thrust = 5-day RS rate of change · Ext = ATR-units from 50SMA · click a row to lock it (↑/↓ to move, Enter for chart, Esc to clear) · click a ticker for its chart
           </p>
           <p className="text-xs text-gray-400 mt-1">
             <span className="text-gray-300">List:</span> {listCount.toLocaleString()} tickers{listStr ? ` · ${listStr}` : ''}
+            {listChanges && (
+              <button
+                onClick={() => setShowChanges(v => !v)}
+                aria-expanded={showChanges}
+                title="Names the last list refresh added and removed"
+                className="ml-2 font-mono text-blue-300 hover:text-blue-200 underline decoration-dotted underline-offset-2"
+              >
+                +{listChanges.added.length} / −{listChanges.removed.length}
+              </button>
+            )}
             <span className="mx-2 text-gray-600">|</span>
             <span className="text-gray-300">Data:</span> {data?.count?.toLocaleString() ?? 0} stocks{dataStr ? ` · ${dataStr}` : ''}
           </p>
@@ -239,11 +250,11 @@ export function Universe() {
             <span className="text-xs text-amber-400">Fetching {progress.done}/{progress.total || '…'}</span>
           )}
           <div className="flex items-center gap-2">
-            {/* List refresh — fast, Yahoo-free. Safe to run anytime. */}
+            {/* List refresh — about 20 s, one screener pass. Safe to run anytime. */}
             <button
               onClick={refreshList}
               disabled={listRefreshing}
-              title="Rebuild the ticker universe from NASDAQ/NYSE listings (fast, no Yahoo)"
+              title="Rebuild the ticker list from Yahoo's stock screener (about 20 s). New names show in the table after Refresh Data."
               className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-gray-800 hover:bg-gray-700 disabled:opacity-40 rounded-lg text-gray-300 border border-gray-700 transition-colors"
             >
               <RefreshIcon spinning={listRefreshing} />
@@ -272,6 +283,22 @@ export function Universe() {
           </div>
         </div>
       </div>
+
+      {/* Names the last list refresh added / removed: one scrolling row each, same format */}
+      {listChanges && showChanges && (
+        <div className="space-y-1.5 text-xs">
+          {[['Added', listChanges.added, 'text-blue-300'], ['Removed', listChanges.removed, 'text-gray-500 line-through']].map(([label, names, tone]) => (
+            <div key={label} className="flex items-baseline gap-3">
+              <span className="shrink-0 whitespace-nowrap text-gray-300">{label} ({names.length})</span>
+              <div className="flex gap-3 overflow-x-auto whitespace-nowrap pb-1">
+                {names.length === 0
+                  ? <span className="text-gray-500">none</span>
+                  : names.map(n => <span key={n} className={`shrink-0 font-mono ${tone}`}>{n}</span>)}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-3">

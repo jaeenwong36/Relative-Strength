@@ -9,9 +9,7 @@
  */
 import { useState, useEffect, useRef } from 'react'
 import { TabActiveContext } from './lib/tabActivity'
-import { MarketTape }        from './components/MarketTape'
 import { SessionDot }        from './components/SessionDot'
-import { Landing }           from './components/Landing'
 import { PanelEdges }        from './components/PanelEdges'
 import { loadPanelWidth, panelWidthVar } from './lib/panelWidth'
 import { useMarketSession, SESSION_LABELS } from './hooks/useMarketSession'
@@ -22,7 +20,6 @@ import { Universe }          from './components/tabs/Universe'
 import { Movers }            from './components/tabs/Movers'
 import { BreadthIndicators } from './components/tabs/BreadthIndicators'
 import { MySetups }          from './components/tabs/MySetups'
-import { Commentary }        from './components/tabs/Commentary'
 
 const TABS = [
   { id: 'theme-tracker', label: 'Theme Tracker',     component: ThemeTracker      },
@@ -30,7 +27,6 @@ const TABS = [
   { id: 'universe',      label: 'Universe',          component: Universe          },
   { id: 'movers',        label: 'Movers',            component: Movers            },
   { id: 'macro-overview',label: 'Macro Overview',    component: MacroOverview     },
-  { id: 'commentary',    label: 'Commentary',        component: Commentary        },
   { id: 'breadth',       label: 'Breadth Indicators',component: BreadthIndicators },
   { id: 'my-setups',     label: 'Trade Log',         component: MySetups          },
 ]
@@ -38,9 +34,6 @@ const TABS = [
 // Tabs that fill the window and have draggable side edges; the rest keep the 1800px shell.
 const RESIZABLE_TABS = new Set(['theme-tracker', 'sector-rs', 'universe', 'movers'])
 const FIXED_SHELL_W = '1800px'
-
-// Landing fade-out length — keep in sync with .landing in index.css
-const LEAVE_MS = 480
 
 // Session label color — dot styling itself lives in SessionDot.jsx
 const SESSION_TEXT = {
@@ -51,8 +44,6 @@ const SESSION_TEXT = {
 }
 
 export default function App() {
-  // landing → leaving (dashboard mounted underneath, landing fading out) → app
-  const [stage, setStage] = useState('landing')
   const [activeTab, setActiveTab] = useState('macro-overview')
   const [visited, setVisited] = useState(() => new Set(['macro-overview']))   // tabs opened so far stay mounted
   const [panelW, setPanelW] = useState(loadPanelWidth)   // px, or null = full width
@@ -68,37 +59,21 @@ export default function App() {
   // A modal left open in the tab we're leaving keeps its page-scroll lock; release it so other tabs still scroll.
   useEffect(() => { document.body.style.overflow = '' }, [activeTab])
 
-  useEffect(() => {
-    if (stage !== 'leaving') return
-    const t = setTimeout(() => setStage('app'), LEAVE_MS)
-    return () => clearTimeout(t)
-  }, [stage])
-
-  const enterApp = () => {
-    if (stage !== 'landing') return
-    setActiveTab('macro-overview')
-    setStage('leaving')
-  }
-
   // Only the tab content follows --panel-w (see PanelEdges for the drag); the header stays locked.
   const resizable = RESIZABLE_TABS.has(activeTab)
   const shellWidth  = 'w-[min(var(--panel-w),100%)]'
-  const headerWidth = 'w-full'   // locked edge to edge; only the content below resizes
 
-  const dashboard = (
+  return (
     <div
       ref={rootRef}
       className="min-h-screen bg-gray-900 text-white"
       style={{ '--panel-w': resizable ? panelWidthVar(panelW) : FIXED_SHELL_W }}
     >
-      {/* Sticky header: market tape + brand bar + tab nav */}
+      {/* Sticky header: brand bar + tab nav, locked edge to edge (only the content below resizes) */}
       <header className="sticky top-0 z-20 bg-gray-900/95 backdrop-blur-sm border-b border-gray-800">
-        <div className="animate-settle-in" style={{ animationDelay: '80ms' }}>
-          <MarketTape shellWidth={headerWidth} />
-        </div>
-        <div className={`${headerWidth} mx-auto px-4 sm:px-6`}>
+        <div className="w-full mx-auto px-4 sm:px-6">
           {/* Brand bar */}
-          <div className="animate-settle-in flex items-center justify-between py-3" style={{ animationDelay: '140ms' }}>
+          <div className="flex items-center justify-between py-3">
             <div className="flex items-center gap-2.5">
               <SessionDot session={session} />
               <span className="text-lg font-extrabold tracking-tight text-white">Market Dashboard</span>
@@ -117,7 +92,7 @@ export default function App() {
           </div>
 
           {/* Tab bar */}
-          <nav className="animate-settle-in flex overflow-x-auto -mb-px" style={{ animationDelay: '200ms' }}>
+          <nav className="flex overflow-x-auto -mb-px">
             {TABS.map((tab) => (
               <button
                 key={tab.id}
@@ -138,27 +113,17 @@ export default function App() {
       {/* Tab content: visited tabs stay mounted, only the active one is shown */}
       <main
         ref={panelRef}
-        className={`relative animate-settle-in ${shellWidth} mx-auto px-4 sm:px-6 py-6`}
-        style={{ animationDelay: '260ms', '--settle-from': '8px' }}
+        className={`relative ${shellWidth} mx-auto px-4 sm:px-6 py-6`}
       >
         {resizable && <PanelEdges rootRef={rootRef} panelRef={panelRef} onCommit={setPanelW} />}
         {TABS.filter((t) => visited.has(t.id)).map(({ id, component: Tab }) => (
           <div key={id} hidden={id !== activeTab} className="animate-tab-in">
             <TabActiveContext.Provider value={id === activeTab}>
-              <Tab />
+              <Tab openTab={openTab} />
             </TabActiveContext.Provider>
           </div>
         ))}
       </main>
     </div>
-  )
-
-  // Landing keeps one position in this tree so it never remounts (and re-samples its ticker
-  // background) when the stage flips from landing to leaving.
-  return (
-    <>
-      {stage !== 'landing' && dashboard}
-      {stage !== 'app' && <Landing leaving={stage === 'leaving'} onGetStarted={enterApp} />}
-    </>
   )
 }

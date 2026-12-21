@@ -7,6 +7,12 @@ import {
 const STORAGE_KEY = 'market-dashboard.trade-log.v1'
 const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:3000'
 
+// TRADE LOG SAVE LIMIT — the whole log is POSTed on every edit, and the backend rejects bodies over its limit.
+// SAVE_LIMIT_MB must match express.json({ limit }) in backend/server.js: change BOTH (e.g. 10 and '10mb'),
+// then restart the backend. A warning appears beside Add Trade from SAVE_WARN_AT of the limit.
+const SAVE_LIMIT_MB = 5
+const SAVE_WARN_AT = 0.9
+
 const blankNewTrade = {
   symbol: '',
   direction: 'long',
@@ -391,6 +397,12 @@ export function MySetups() {
     [trades, activeTradeId],
   )
 
+  // Share of the save limit used, measured on the same bytes persistTrades sends
+  const saveFill = useMemo(
+    () => new TextEncoder().encode(JSON.stringify(trades)).length / (SAVE_LIMIT_MB * 1024 * 1024),
+    [trades],
+  )
+
   const totals = useMemo(() => {
     return trades.reduce(
       (acc, trade) => {
@@ -710,13 +722,21 @@ export function MySetups() {
               Trading journal saved on the local server
             </p>
           </div>
-          <button
-            onClick={() => setShowNewTrade(true)}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-blue-700 hover:bg-blue-600 rounded-lg text-sm font-medium text-white border border-blue-600 transition-colors"
-          >
-            <PlusIcon />
-            Add Trade
-          </button>
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            {saveFill >= SAVE_WARN_AT && (
+              <p role="alert" className="text-xs text-amber-400">
+                Trade log is at {Math.floor(saveFill * 100)}% of the {SAVE_LIMIT_MB} MB save limit. Double it in
+                backend/server.js and MySetups.jsx.
+              </p>
+            )}
+            <button
+              onClick={() => setShowNewTrade(true)}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-blue-700 hover:bg-blue-600 rounded-lg text-sm font-medium text-white border border-blue-600 transition-colors"
+            >
+              <PlusIcon />
+              Add Trade
+            </button>
+          </div>
         </div>
 
         {/* Quote refresh controls */}

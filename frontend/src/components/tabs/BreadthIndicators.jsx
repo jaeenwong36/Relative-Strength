@@ -2,8 +2,10 @@
  * BreadthIndicators.jsx  —  "Breadth Indicators" tab
  * ---------------------------------------------------
  * Layout (top → bottom):
- *   Row 1 (2-col lg): Fear & Greed bar  |  NAAIM Exposure bar
- *   Row 2 (full):     % Above Moving Averages (S5FD/S5TW/S5FI/S5TH) | Advance/Decline
+ *   Row 1 (half/half): Fear & Greed dial | % Above Moving Averages (S5FD/S5TW/S5FI/S5TH)
+ *   Row 2 (full):      Stockbee Market Monitor (click: components/StockbeeView.jsx)
+ *   Row 3:             Advance/Decline (60%) | Extension from 50 SMA (40%)
+ *   Row 4:             Industry Strength
  *
  * Data sources:
  *   /api/breadth        — CNN Fear & Greed  (Python, 15-min cache)
@@ -20,6 +22,7 @@ import { useUniverse } from '../../hooks/useUniverse'
 import { useOnActivate } from '../../lib/tabActivity'
 import { useExpandFrom, rowReveal, fillReveal, originOf } from '../../lib/expandFrom'
 import { ChartModal } from '../ChartModal'
+import { StockbeeView } from '../StockbeeView'
 
 const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:3000'
 
@@ -52,16 +55,6 @@ function breadthColor(pct) {
   if (pct < 70)    return '#eab308'   // 60–70  slightly hot      — yellow
   if (pct < 80)    return '#ef4444'   // 70–80  overbought        — red
   return '#a855f7'                    // 80–100 extreme overbought — purple
-}
-
-function naaimColor(v) {
-  if (v == null) return '#6b7280'
-  if (v < 40)    return '#dc2626'   // 0–40:   Extreme Bear
-  if (v < 60)    return '#f97316'   // 40–60:  Bearish
-  if (v < 80)    return '#eab308'   // 60–80:  Neutral
-  if (v < 100)   return '#22c55e'   // 80–100: Bullish
-  if (v < 150)   return '#f97316'   // 100–150: Overexposed
-  return '#dc2626'                   // 150–200: Danger: Leveraged
 }
 
 // tiers = [t1, t2, t3, t4] — boundaries between the 5 intensity levels for a column
@@ -130,275 +123,70 @@ function MetricCard({ title, subtitle, children, className = '', onClick }) {
   )
 }
 
-// ── 1. Fear & Greed — horizontal gradient bar ────────────────────────────────
+// ── 1. Fear & Greed — half-circle dial ───────────────────────────────────────
 
-function FearGreedBar({ fg }) {
+// Same bands as fgColor / fgLabel.
+const FG_ZONES = [[0, 25], [25, 45], [45, 55], [55, 75], [75, 100]]
+
+// Point on the dial: 0 is the left end, 100 the right.
+function dialPoint(v) {
+  const angle = Math.PI * (1 - v / 100)
+  return [120 + 100 * Math.cos(angle), 116 - 100 * Math.sin(angle)]
+}
+
+function FearGreedDial({ fg }) {
   const value = fg?.value
   const color = fgColor(value)
-  const label = fgLabel(value)
-  const pct   = value != null ? Math.min(100, Math.max(0, value)) : null
+  const at    = value != null ? Math.min(100, Math.max(0, value)) : null
+  const zone  = FG_ZONES.findIndex(([, to]) => at != null && at <= to)
+  const [x, y] = dialPoint(at ?? 0)
 
   return (
-    <div>
-      {/* Value + comparison stats */}
-      <div className="flex items-start justify-between mb-4">
-        <div>
-          <span className="text-5xl font-bold tabular-nums leading-none" style={{ color }}>
-            {value != null ? Math.round(value) : '—'}
-          </span>
-          <div className="text-sm font-semibold mt-1.5" style={{ color }}>{label}</div>
-        </div>
-        <div className="text-right space-y-1.5 mt-1">
-          {[
-            { l: 'Prev Close', v: fg?.prevClose   },
-            { l: '1W Ago',     v: fg?.oneWeekAgo  },
-            { l: '1M Ago',     v: fg?.oneMonthAgo },
-          ].map(({ l, v }) => (
-            <div key={l} className="flex items-center justify-end gap-2">
-              <span className="text-[10px] text-gray-700">{l}</span>
-              <span className="text-sm font-semibold tabular-nums w-7 text-right"
-                    style={{ color: fgColor(v) }}>
-                {v != null ? Math.round(v) : '—'}
-              </span>
+    <div className="flex-1 flex flex-col">
+      <div className="flex-1 flex flex-col items-center justify-center">
+        <div className="relative w-full max-w-[320px]">
+          <svg viewBox="0 0 240 126" className="w-full" aria-hidden="true">
+            {FG_ZONES.map(([from, to], i) => (
+              <path key={from} fill="none" strokeWidth="14" stroke={fgColor(to)} opacity={i === zone ? 1 : 0.25}
+                    d={`M ${dialPoint(from + 0.6)} A 100 100 0 0 1 ${dialPoint(to - 0.6)}`} />
+            ))}
+            {at != null && <circle cx={x} cy={y} r="8" fill="#fff" stroke="#1f2937" strokeWidth="3" />}
+          </svg>
+          <div className="absolute inset-x-0 bottom-0 text-center">
+            <div className="text-6xl font-bold font-mono tabular-nums leading-none" style={{ color }}>
+              {value != null ? Math.round(value) : '—'}
             </div>
-          ))}
+            <div className="text-sm font-semibold mt-1" style={{ color }}>{fgLabel(value)}</div>
+          </div>
+        </div>
+        <div className="flex justify-between w-full max-w-[320px] text-[10px] text-gray-500 mt-1.5">
+          <span>0 · Extreme Fear</span>
+          <span>Extreme Greed · 100</span>
         </div>
       </div>
 
-      {/* Gradient bar + white cursor */}
-      <div className="relative h-3 rounded-full"
-           style={{ background: 'linear-gradient(to right, #dc2626 0%, #f97316 25%, #eab308 50%, #84cc16 75%, #22c55e 100%)' }}>
-        {pct != null && (
-          <div
-            className="absolute top-1/2 -translate-y-1/2 w-1.5 h-5 rounded-full bg-white shadow ring-2 ring-white/20 transition-all duration-700"
-            style={{ left: `clamp(3px, calc(${pct}% - 3px), calc(100% - 6px))` }}
-          />
-        )}
-      </div>
-      <div className="flex justify-between text-[9px] text-gray-700 mt-1.5">
-        <span>Extreme Fear</span>
-        <span>Fear</span>
-        <span>Neutral</span>
-        <span>Greed</span>
-        <span>Extreme Greed</span>
+      <div className="grid grid-cols-3 gap-2 mt-4">
+        {[
+          { l: 'Prev close',  v: fg?.prevClose   },
+          { l: '1 week ago',  v: fg?.oneWeekAgo  },
+          { l: '1 month ago', v: fg?.oneMonthAgo },
+        ].map(({ l, v }) => (
+          <div key={l} className="bg-gray-900 border border-gray-700 rounded-lg px-3 py-2">
+            <div className="text-[11px] text-gray-500">{l}</div>
+            <div className="flex flex-wrap items-baseline gap-x-2.5">
+              <span className="text-4xl font-bold font-mono tabular-nums" style={{ color: fgColor(v) }}>
+                {v != null ? Math.round(v) : '—'}
+              </span>
+              <span className="ml-auto text-sm font-semibold text-gray-300">{fgLabel(v)}</span>
+            </div>
+          </div>
+        ))}
       </div>
 
       {fg?.error && (
         <p className="text-[10px] text-red-500 mt-3">CNN API error: {fg.error}</p>
       )}
     </div>
-  )
-}
-
-// ── 2. NAAIM Exposure — manual input ────────────────────────────────────────
-
-const NAAIM_GRADIENT =
-  'linear-gradient(to right,' +
-  ' #dc2626 0%, #dc2626 20%,' +
-  ' #f97316 20%, #f97316 30%,' +
-  ' #eab308 30%, #eab308 40%,' +
-  ' #22c55e 40%, #22c55e 50%,' +
-  ' #f97316 50%, #f97316 75%,' +
-  ' #dc2626 75%)'
-
-function naaimLabel(v) {
-  if (v == null) return 'No data'
-  if (v < 40)    return 'Extreme Bear'
-  if (v < 60)    return 'Bearish'
-  if (v < 80)    return 'Neutral'
-  if (v < 100)   return 'Bullish'
-  if (v < 150)   return 'Overexposed'
-  return 'Danger: Leveraged'
-}
-
-function NaaimMeter({ value, date }) {
-  const color      = naaimColor(value)
-  const cursorPct  = value != null ? (Math.min(200, Math.max(0, value)) / 200) * 100 : null
-
-  return (
-    <div>
-      <div className="flex items-end justify-between mb-4">
-        <div>
-          <span className="text-5xl font-bold tabular-nums leading-none" style={{ color }}>
-            {value != null ? value.toFixed(1) : '—'}
-          </span>
-          <div className="text-sm font-semibold mt-1.5" style={{ color }}>
-            {naaimLabel(value)}
-          </div>
-        </div>
-        {date && <span className="text-xs text-gray-600 mb-1">as of {date}</span>}
-      </div>
-
-      <div className="relative h-3 rounded-full" style={{ background: NAAIM_GRADIENT }}>
-        {cursorPct != null && (
-          <div
-            className="absolute top-1/2 -translate-y-1/2 w-1.5 h-5 rounded-full bg-white shadow ring-2 ring-white/20 transition-all duration-700"
-            style={{ left: `clamp(3px, calc(${cursorPct}% - 3px), calc(100% - 6px))` }}
-          />
-        )}
-      </div>
-
-      <div className="relative mt-1.5 h-4 text-[9px] text-gray-700">
-        <span className="absolute left-0">0</span>
-        <span className="absolute -translate-x-1/2" style={{ left: '20%' }}>40</span>
-        <span className="absolute -translate-x-1/2" style={{ left: '40%' }}>80</span>
-        <span className="absolute -translate-x-1/2" style={{ left: '50%' }}>100</span>
-        <span className="absolute -translate-x-1/2" style={{ left: '75%' }}>150</span>
-        <span className="absolute right-0">200</span>
-      </div>
-    </div>
-  )
-}
-
-function NaaimCard() {
-  const [stored,     setStored]     = useState(null)
-  const [ncLoading,  setNcLoading]  = useState(true)
-  const [valueInput, setValueInput] = useState('')
-  const [dateInput,  setDateInput]  = useState('')
-  const [editing,    setEditing]    = useState(false)
-  const [submitErr,  setSubmitErr]  = useState(null)
-  const [submitting, setSubmitting] = useState(false)
-  const [clearing,   setClearing]   = useState(false)
-
-  useEffect(() => {
-    fetch(`${API_BASE}/api/naaim`)
-      .then(r => r.json())
-      .then(data => { setStored(data); setNcLoading(false) })
-      .catch(() => setNcLoading(false))
-  }, [])
-
-  function resetInputs() {
-    setValueInput('')
-    setDateInput('')
-    setSubmitErr(null)
-  }
-
-  async function handleSubmit() {
-    const n = parseFloat(valueInput)
-    if (isNaN(n) || n < 0 || n > 200) {
-      setSubmitErr('Value must be a number between 0 and 200')
-      return
-    }
-    setSubmitting(true)
-    setSubmitErr(null)
-    try {
-      const res = await fetch(`${API_BASE}/api/naaim`, {
-        method:  'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify({ value: n, date: dateInput.trim() || null }),
-      })
-      if (!res.ok) throw new Error((await res.json()).error ?? 'Server error')
-      setStored(await res.json())
-      resetInputs()
-      setEditing(false)
-    } catch (err) {
-      setSubmitErr(err.message)
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
-  async function handleClear() {
-    setClearing(true)
-    setSubmitErr(null)
-    try {
-      const res = await fetch(`${API_BASE}/api/naaim/clear`, { method: 'POST' })
-      if (!res.ok) throw new Error((await res.json()).error ?? 'Server error')
-      setStored(await res.json())
-      resetInputs()
-      setEditing(false)
-    } catch (err) {
-      setSubmitErr(err.message)
-    } finally {
-      setClearing(false)
-    }
-  }
-
-  const showInput = ncLoading || !stored?.updatedAt || editing
-
-  if (ncLoading) {
-    return (
-      <MetricCard title="NAAIM Exposure Index">
-        <div className="h-32 bg-gray-700 rounded animate-pulse" />
-      </MetricCard>
-    )
-  }
-
-  if (showInput) {
-    return (
-      <MetricCard
-        title="NAAIM Exposure Index — Manual Entry"
-        subtitle="Weekly survey of active manager equity exposure · 0–200 scale"
-      >
-        <div className="space-y-3">
-          <div className="flex items-center gap-3">
-            <span className="text-xs font-semibold text-gray-300 w-16 shrink-0">Value</span>
-            <input
-              type="number" min="0" max="200" step="0.1" required
-              value={valueInput}
-              onChange={e => { setValueInput(e.target.value); setSubmitErr(null) }}
-              onKeyDown={e => e.key === 'Enter' && handleSubmit()}
-              placeholder="0–200"
-              autoFocus
-              className="w-28 bg-gray-900 border border-gray-600 rounded px-2 py-1.5 text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-gray-400 font-mono text-right"
-            />
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="text-xs font-semibold text-gray-300 w-16 shrink-0">As of</span>
-            <input
-              type="text"
-              value={dateInput}
-              onChange={e => setDateInput(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && handleSubmit()}
-              placeholder="e.g. May 14, 2025"
-              className="w-40 bg-gray-900 border border-gray-600 rounded px-2 py-1.5 text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-gray-400"
-            />
-          </div>
-        </div>
-        {submitErr && <p className="text-xs text-red-400 mt-2">{submitErr}</p>}
-        <div className="flex gap-2 mt-4">
-          <button
-            onClick={handleSubmit} disabled={submitting || valueInput.trim() === ''}
-            className="px-4 py-1.5 bg-blue-700 hover:bg-blue-600 disabled:opacity-40 rounded text-xs text-white transition-colors"
-          >
-            {submitting ? 'Saving…' : 'Save'}
-          </button>
-          {stored?.updatedAt && (
-            <button
-              onClick={() => { setEditing(false); resetInputs() }}
-              className="px-4 py-1.5 bg-gray-700 hover:bg-gray-600 rounded text-xs text-gray-300 transition-colors"
-            >
-              Cancel
-            </button>
-          )}
-          {stored?.updatedAt && (
-            <button
-              onClick={handleClear} disabled={clearing}
-              className="px-4 py-1.5 bg-red-950 hover:bg-red-900 disabled:opacity-40 rounded text-xs text-red-300 border border-red-900 transition-colors"
-            >
-              {clearing ? 'Clearing…' : 'Clear'}
-            </button>
-          )}
-        </div>
-      </MetricCard>
-    )
-  }
-
-  return (
-    <MetricCard title="NAAIM Exposure Index" subtitle="Weekly survey · manually entered">
-      <NaaimMeter value={stored.value} date={stored.date} />
-      <div className="flex items-center justify-end gap-3 text-[10px] mt-3 pt-2 border-t border-gray-700">
-        <span className="text-gray-700">
-          {new Date(stored.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-        </span>
-        <button
-          onClick={handleClear} disabled={clearing}
-          className="text-red-700 hover:text-red-400 disabled:opacity-40 transition-colors"
-        >
-          Clear
-        </button>
-      </div>
-    </MetricCard>
   )
 }
 
@@ -522,7 +310,7 @@ function SecondaryBreadthRow({ data, loading, error, onRefresh, onOpenHistory, r
 
   if (loading) {
     return (
-      <MetricCard title="Stockbee Market Monitor" onClick={onOpenHistory} subtitle="stockbee.blogspot.com · click to see history">
+      <MetricCard title="Stockbee Market Monitor" onClick={onOpenHistory} subtitle="stockbee.blogspot.com · click for graphs and history">
         <div className="h-24 bg-gray-700 rounded animate-pulse" />
       </MetricCard>
     )
@@ -530,7 +318,7 @@ function SecondaryBreadthRow({ data, loading, error, onRefresh, onOpenHistory, r
 
   if (error) {
     return (
-      <MetricCard title="Stockbee Market Monitor" onClick={onOpenHistory} subtitle="stockbee.blogspot.com · click to see history">
+      <MetricCard title="Stockbee Market Monitor" onClick={onOpenHistory} subtitle="stockbee.blogspot.com · click for graphs and history">
         <p className="text-xs text-red-400">{error}</p>
       </MetricCard>
     )
@@ -547,7 +335,7 @@ function SecondaryBreadthRow({ data, loading, error, onRefresh, onOpenHistory, r
     <MetricCard
       title="Stockbee Market Monitor"
       onClick={onOpenHistory}
-      subtitle={asOfDate ? `as of ${asOfDate} · stockbee.blogspot.com · click to see history` : 'stockbee.blogspot.com · click to see history'}
+      subtitle={asOfDate ? `as of ${asOfDate} · stockbee.blogspot.com · click for graphs and history` : 'stockbee.blogspot.com · click for graphs and history'}
     >
       {!hasData ? (
         <p className="text-xs text-gray-600">No data — click Refresh to load</p>
@@ -591,23 +379,14 @@ function SecondaryBreadthRow({ data, loading, error, onRefresh, onOpenHistory, r
 
 // ── 4. MA Breadth — auto from Universe Data (S5FD / S5TW / S5FI / S5TH) ────
 
-function SecondaryBreadthHistoryModal({ history, onClose }) {
+// The daily table at the bottom of the Stockbee view. `history` is every day held.
+function HistoryTable({ history }) {
+  const [shown, setShown] = useState(250)
   const rows = secondaryHistoryRows(history)
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-gray-950/75 px-4 py-6">
-      <div className="w-full max-w-[95vw] max-h-[90vh] overflow-hidden bg-gray-800 border border-gray-700 rounded-xl shadow-2xl">
-        <div className="sticky top-0 z-10 flex items-center justify-between bg-gray-800 border-b border-gray-700 px-5 py-4">
-          <div>
-            <h2 className="text-lg font-semibold text-white">Stockbee Market Monitor — History</h2>
-            <p className="text-xs text-gray-600 mt-0.5">{rows.length} trading days · source: stockbee.blogspot.com/p/mm.html</p>
-          </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg text-gray-500 hover:text-gray-200 hover:bg-gray-700 transition-colors" aria-label="Close">
-            <CloseIcon />
-          </button>
-        </div>
-
-        <div className="max-h-[calc(90vh-76px)] overflow-auto">
+    <div className="bg-gray-800 border border-gray-700 rounded-xl overflow-hidden">
+        <div className="max-h-[70vh] overflow-auto">
           <table className="w-full border-collapse text-xs">
             <thead className="sticky top-0 z-10">
               <tr className="bg-gray-950 text-gray-300">
@@ -630,7 +409,7 @@ function SecondaryBreadthHistoryModal({ history, onClose }) {
               </tr>
             </thead>
             <tbody>
-              {rows.map(({ date, perf }) => (
+              {rows.slice(0, shown).map(({ date, perf }, i) => (
                 <tr key={date} className="odd:bg-gray-900/80 even:bg-gray-900/45">
                   <td className="px-3 py-1.5 font-semibold text-gray-200 border border-gray-800 whitespace-nowrap">
                     {fmtHistoryDate(date)}
@@ -638,9 +417,16 @@ function SecondaryBreadthHistoryModal({ history, onClose }) {
                   {ALL_HISTORY_BADGES.map(({ key, dir, tiers, fmt }) => {
                     const v          = perf?.[key]
                     const colorClass = historyColorStockbee(v, dir, tiers)
+                    const before     = key === 'spValue' ? rows[i + 1]?.perf?.spValue : null
+                    const move       = v != null && before ? (v / before - 1) * 100 : null
                     return (
                       <td key={key} className={`px-2 py-1.5 text-center font-mono tabular-nums border border-gray-800 ${colorClass}`}>
                         {v != null ? fmtBadgeValue(v, fmt) : ''}
+                        {move != null && (
+                          <span className={`ml-1.5 ${move >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                            ({move >= 0 ? '+' : ''}{move.toFixed(2)}%)
+                          </span>
+                        )}
                       </td>
                     )
                   })}
@@ -648,8 +434,13 @@ function SecondaryBreadthHistoryModal({ history, onClose }) {
               ))}
             </tbody>
           </table>
+          {shown < rows.length && (
+            <button onClick={() => setShown(shown + 250)}
+                    className="w-full py-2 text-xs text-gray-400 hover:bg-gray-700 transition-colors">
+              Show 250 more ({(rows.length - shown).toLocaleString('en-US')} older sessions)
+            </button>
+          )}
         </div>
-      </div>
     </div>
   )
 }
@@ -1252,8 +1043,9 @@ export function BreadthIndicators() {
   const [secLoading,     setSecLoading]     = useState(true)
   const [secError,       setSecError]       = useState(null)
   const [secPartialFail, setSecPartialFail] = useState(false)
-  const [secHistory,     setSecHistory]     = useState([])
   const [showSecHistory, setShowSecHistory] = useState(false)
+
+  const closeSecHistory = useCallback(() => setShowSecHistory(false), [])
 
   // Secondary breadth manual refresh state
   const [secRefreshing,   setSecRefreshing]   = useState(false)
@@ -1267,7 +1059,6 @@ export function BreadthIndicators() {
       .then(json => {
         setSecData(json.data)
         setSecPartialFail(json.hasPartialFailure ?? false)
-        setSecHistory(json.history ?? [])
         setSecLoading(false)
       })
       .catch(err => { setSecError(err.message); setSecLoading(false) })
@@ -1295,9 +1086,6 @@ export function BreadthIndicators() {
       const body = await res.json().catch(() => ({}))
 
       if (res.status === 429 && body.retryAfterSecs) {
-        if (body.history) {
-          setSecHistory(body.history)
-        }
         setSecCooldownEnd(Date.now() + body.retryAfterSecs * 1000)
         setSecRefreshMsg({ type: 'cooldown' })
         return
@@ -1306,9 +1094,6 @@ export function BreadthIndicators() {
       if (body.data) {
         setSecData(body.data)
         setSecPartialFail(body.hasPartialFailure ?? false)
-      }
-      if (body.history) {
-        setSecHistory(body.history)
       }
 
       if (body.error) {
@@ -1333,7 +1118,7 @@ export function BreadthIndicators() {
       <div>
         <h1 className="text-xl font-bold text-white">Breadth Indicators</h1>
         <p className="text-xs text-gray-600 mt-0.5">
-          CNN Fear &amp; Greed · NAAIM · Secondary Breadth · MA Breadth · Advance/Decline
+          CNN Fear &amp; Greed · Secondary Breadth · MA Breadth · Advance/Decline
         </p>
       </div>
 
@@ -1357,10 +1142,7 @@ export function BreadthIndicators() {
               Fetching CNN Fear &amp; Greed data…
             </span>
           </div>
-          <div className="grid lg:grid-cols-2 gap-4">
-            <SkeletonBlock className="h-44" />
-            <SkeletonBlock className="h-44" />
-          </div>
+          <SkeletonBlock className="h-44" />
           <SkeletonBlock className="h-28" />
           <SkeletonBlock className="h-56" />
           <SkeletonBlock className="h-32" />
@@ -1370,16 +1152,16 @@ export function BreadthIndicators() {
       {/* Content */}
       {!loading && data && (
         <>
-          {/* Row 1: F&G + NAAIM */}
+          {/* Row 1: Fear & Greed | MA Breadth */}
           <div className="grid lg:grid-cols-2 gap-4">
             <MetricCard
               title="Fear & Greed Index"
-              subtitle="CNN composite of 7 market indicators · 0 = Extreme Fear · 100 = Extreme Greed"
+              subtitle="CNN composite of 7 market indicators"
+              className="flex flex-col"
             >
-              <FearGreedBar fg={data.fearGreed} />
+              <FearGreedDial fg={data.fearGreed} />
             </MetricCard>
-
-            <NaaimCard />
+            <MaBreathCard />
           </div>
 
           {/* Row 2: Secondary Breadth — Finviz screener */}
@@ -1396,16 +1178,19 @@ export function BreadthIndicators() {
           />
 
           {showSecHistory && (
-            <SecondaryBreadthHistoryModal
-              history={secHistory}
-              onClose={() => setShowSecHistory(false)}
-            />
+            <StockbeeView
+              onClose={closeSecHistory}
+              onRefresh={handleSecRefresh}
+              refreshing={secRefreshing}
+              refreshMsg={secRefreshMsg}
+              cooldownLeft={secCooldownLeft}
+              version={secData?.fetchedAt}
+            >
+              {rows => <HistoryTable history={rows} />}
+            </StockbeeView>
           )}
 
-          {/* Row 3: MA Breadth — manual entry */}
-          <MaBreathCard />
-
-          {/* Row 4: Advance / Decline (60%) + Extension from 50 SMA (40%) */}
+          {/* Row 3: Advance / Decline (60%) + Extension from 50 SMA (40%) */}
           <div className="grid grid-cols-5 gap-4 items-stretch">
             <div className="col-span-3 flex flex-col">
               <AdvDecCard />
@@ -1415,7 +1200,7 @@ export function BreadthIndicators() {
             </div>
           </div>
 
-          {/* Row 5: Industry Strength */}
+          {/* Row 4: Industry Strength */}
           <IndustryStrengthRow />
         </>
       )}

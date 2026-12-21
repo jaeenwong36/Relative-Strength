@@ -7,8 +7,12 @@
  */
 import { useState } from 'react'
 import { useMarketData } from '../../hooks/useMarketData'
+import { useMacroData }  from '../../hooks/useMacroData'
 import { TickerCard }    from '../TickerCard'
 import { ChartModal }    from '../ChartModal'
+import { TopBoxes }      from '../macro/TopBoxes'
+import { Panels }        from '../macro/Panels'
+import { asOfDate, perf1mPct, panelReason, rankSectors, rankThemes } from '../../lib/macroStats'
 
 function SectionLabel({ children, tickers, quotes }) {
   // Breadth chip: how many of the section's tickers are up vs down on the day
@@ -53,7 +57,7 @@ function SkeletonCard() {
   )
 }
 
-const CARD_COLS = 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+const CARD_COLS = 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6'
 
 const SECTIONS = [
   { label: 'US Indices',          key: 'US_INDICES'    },
@@ -65,7 +69,14 @@ const SECTIONS = [
   { label: 'Bonds',               key: 'BONDS'         },
 ]
 
-export function MacroOverview() {
+/** A panel's rows plus, when there are none, why. RSP is read up to the date of the Universe data. */
+function compare(source, key, rspBars, rank) {
+  const date = asOfDate(source?.fetchedAt)
+  const rspPct = perf1mPct(rspBars, date)
+  return { date, reason: panelReason(source, rspBars, rspPct), rank: rank(source?.[key], rspPct) }
+}
+
+export function MacroOverview({ openTab }) {
   const {
     quotes, sparklines, loading, error, refresh, lastUpdated,
     US_INDICES, INTERNATIONAL, COMMODITIES, CRYPTO, VOL_DOLLAR, RATES, BONDS,
@@ -73,6 +84,15 @@ export function MacroOverview() {
 
   const groupMap = { US_INDICES, INTERNATIONAL, COMMODITIES, CRYPTO, VOL_DOLLAR, RATES, BONDS }
   const [activeSymbol, setActiveSymbol] = useState(null)
+  const { rspBars, reload, checks, themes, sectors, breadth, maBreadth } = useMacroData()
+
+  const theme  = compare(themes, 'themes', rspBars, rankThemes)
+  const sector = compare(sectors, 'sectors', rspBars, rankSectors)
+  const explore = (id) => { openTab(id); window.scrollTo(0, 0) }
+
+  // Card charts refetch on the Refresh button only, not on every tab switch (28 Yahoo calls once stale)
+  const [barsKey, setBarsKey] = useState(0)
+  const refreshAll = () => { refresh(); reload(); setBarsKey((k) => k + 1) }
 
   return (
     <>
@@ -92,7 +112,7 @@ export function MacroOverview() {
               </span>
             )}
             <button
-              onClick={refresh}
+              onClick={refreshAll}
               disabled={loading}
               className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-gray-800 hover:bg-gray-700 disabled:opacity-40 rounded-lg text-gray-300 border border-gray-700 transition-colors"
             >
@@ -115,6 +135,11 @@ export function MacroOverview() {
           </div>
         )}
 
+        <TopBoxes
+          checks={checks} maBreadth={maBreadth}
+          leader={theme.rank.best} leaderDate={theme.date} leaderReason={theme.reason}
+        />
+
         {/* Sections — driven by SECTIONS config */}
         {SECTIONS.map(({ label, key }) => {
           const tickers = groupMap[key]
@@ -130,12 +155,16 @@ export function MacroOverview() {
                         quote={quotes[sym]} sparkline={sparklines[sym]}
                         onClick={setActiveSymbol}
                         chartsReady={!!lastUpdated}
+                        rspBars={rspBars}
+                        barsKey={barsKey}
                       />
                     ))}
               </div>
             </div>
           )
         })}
+
+        <Panels breadth={breadth} sector={sector} theme={theme} onOpenTab={explore} />
       </div>
 
       {/* Chart modal — outside the grid so z-index stacking works correctly */}

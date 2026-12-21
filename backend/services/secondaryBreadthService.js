@@ -4,8 +4,9 @@
  * File-based cache for Stockbee Market Monitor breadth data
  * (source: Pradeep Bonde's Google Sheet via stockbee.blogspot.com/p/mm.html).
  *
- * The Python script returns the full historical dataset on every fetch,
- * so history is replaced wholesale each time rather than accumulated.
+ * A refresh fetches this year's tab and replaces `history` wholesale. Past years never
+ * change, so each is downloaded once into the archive file (on the first refresh that
+ * finds it missing) and never fetched again.
  *
  * Rate limit: one refresh per minute (no Finviz scraping — just a CSV download).
  */
@@ -14,13 +15,17 @@ import { fileURLToPath }                          from 'url'
 import { dirname, join }                          from 'path'
 import { readFileSync, writeFileSync, mkdirSync } from 'fs'
 import { runPython }                              from './pythonRunner.js'
+import { missingYears, mergeHistory }              from './secondaryBreadthCalc.js'
 
 const __dirname  = dirname(fileURLToPath(import.meta.url))
 const SCRIPT     = join(__dirname, '../scripts/fetch_secondary_breadth.py')
 const CACHE_DIR  = join(__dirname, '../cache')
 const CACHE_FILE = join(CACHE_DIR, 'secondary_breadth.json')
 
+const ARCHIVE_FILE = join(CACHE_DIR, 'secondary_breadth_archive.json')
+
 const TIMEOUT       = 75_000        // up to 3 retries with backoff if Google rate-limits
+const ARCHIVE_TIMEOUT = 300_000     // first run: one request per past year
 const COOLDOWN      = 60_000        // 1 minute between manual refreshes
 const SCHEMA_VER    = 3             // bump when cache shape changes
 
@@ -37,6 +42,7 @@ const PERF_KEYS = [
 let cache         = null
 let cacheAt       = 0
 let history       = []
+let archive       = {}              // { '2014': rows, ... }
 let inflight      = null
 let lastRefreshAt = 0
 
@@ -56,6 +62,12 @@ try {
   }
 } catch {
   console.log('[secondary-breadth] No disk cache — click Refresh to load Stockbee data')
+}
+
+try {
+  archive = JSON.parse(readFileSync(ARCHIVE_FILE, 'utf8')).years ?? {}
+} catch {
+  // none yet: the next refresh downloads it
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -108,6 +120,22 @@ async function _doFetch() {
   return { success: true }
 }
 
+/** Downloads any past year not held yet. Returns a warning to show, or null. */
+async function fillArchive(latestDate) {
+  const need = missingYears(Object.keys(archive), latestDate)
+  if (need.length === 0) return null
+  try {
+    const got = await runPython(SCRIPT, ['--years', need.join(',')], ARCHIVE_TIMEOUT)
+    Object.assign(archive, got.years)
+    writeFileSync(ARCHIVE_FILE, JSON.stringify({ years: archive }))
+    console.log(`[secondary-breadth] Archive now holds ${Object.keys(archive).length} past years`)
+    return got.failed.length ? `Could not download ${got.failed.join(', ')}` : null
+  } catch (err) {
+    console.error('[secondary-breadth] Archive fetch failed:', err.message)
+    return 'Older years not downloaded, refresh again'
+  }
+}
+
 function runFetch() {
   if (inflight) return inflight
   inflight = _doFetch().finally(() => { inflight = null })
@@ -119,6 +147,11 @@ function runFetch() {
 export async function getSecondaryBreadth() {
   if (cache) return { data: cache, fetchedAt: cacheAt, cached: true, hasPartialFailure: false, history }
   return { data: null, fetchedAt: null, cached: false, hasPartialFailure: false, history }
+}
+
+/** Every day held, oldest first: the archive plus this year. */
+export function getBreadthHistory() {
+  return { rows: mergeHistory(archive, history) }
 }
 
 export async function refreshSecondaryBreadth() {
@@ -135,12 +168,13 @@ export async function refreshSecondaryBreadth() {
   console.log('[secondary-breadth] Refresh triggered — fetching Stockbee sheet')
 
   const result = await runFetch()
+  const archiveWarning = result?.success ? await fillArchive(cache.date) : null
 
   return {
     data:              cache,
     fetchedAt:         cacheAt,
     hasPartialFailure: false,
     history,
-    error:             result?.success === false ? result.error : null,
+    error:             result?.success === false ? result.error : archiveWarning,
   }
 }

@@ -27,11 +27,14 @@ FUNDS = [
     "AMLP", "ASHR", "BAI", "BLOK", "CHAT", "CIBR", "DRAM", "ENFR", "ERTH",
     "ESGU", "ESPO", "EWY", "EWZ", "FAN", "FCG", "FDN", "FRI", "FXI", "GENZ", "GRID",
     "GUNR", "HACK", "HLAL", "IAI", "IAK", "IBB", "IBUY", "ICLN", "IDGT",
-    "IEO", "IGF", "IGV", "IHF", "IHI", "ILF", "IPAY", "ITA", "ITB", "IYC",
+    "IEO", "IGF", "IGPT", "IGV", "IHF", "IHI", "ILF", "IPAY", "ITA", "ITB", "IYC",
     "IYG", "IYK", "IYT", "IYZ", "JETS", "LYTE", "MEME", "METV", "MJ", "MTUM",
-    "NANC", "NCLD", "NLR", "PBE", "PBW", "PEJ", "PHO", "QTUM", "REMX", "ROBO", "SCHH",
+    "NANC", "NCLD", "NLR", "PBE", "PBW", "PEJ", "PHO", "QTUM", "REMX", "ROBO", "ROBT", "SCHH",
     "SILJ", "SKYY", "SOXX", "SPMO", "SVOL", "TAN", "UFO", "URNM", "USCA",
     "VEGI", "WCLD", "WGMI", "WOOD",
+    # Global X: its site stopped offering plain CSV links (Dec 2026). These return 12+ names here,
+    # more than Yahoo's top 10. COPX/LIT/SIL/BOTZ/HYDR/URA return fewer, so they stay on Yahoo.
+    "AIQ", "ARGT", "BUG", "CLOU", "DRIV", "DTCR", "PAVE", "SHLD", "SOCL",
 ]
 
 UA = {
@@ -44,8 +47,9 @@ MAX_ROWS = 200
 WEIGHT_RE = re.compile(r"^\d+(\.\d+)?%$")
 SYM_RE    = re.compile(r"^[A-Z0-9.\-]{1,12}$")
 
-# Cash sweeps / currency rows that leak through as "tickers"
-NON_EQUITY = {"USD", "CASH", "BRL", "EUR", "GBP", "JPY", "KRW"}
+# Cash sweeps / currency rows that leak through as "tickers". XTSLA is BlackRock's
+# securities-lending cash fund (shows up in iShares funds; FXI/EWY returned only that row).
+NON_EQUITY = {"USD", "CASH", "BRL", "EUR", "GBP", "JPY", "KRW", "XTSLA"}
 
 # US class-share suffixes; any other dotted suffix is a foreign exchange code
 CLASS_SUFFIXES = {"A", "B", "C", "K"}
